@@ -124,6 +124,7 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/NativeMapLabelsTest.java \
     test/NativeMapBoundariesTest.java \
     test/NativeMapGuardTest.java \
+    test/NativeMapTileScaleTest.java \
     test/DrivePanelTest.java \
     test/PanelBudgetTest.java \
     test/MusicSortTest.java \
@@ -194,6 +195,7 @@ java -cp out/test-classes NativeMapStyleTest
 java -cp out/test-classes NativeMapLabelsTest
 java -cp out/test-classes NativeMapBoundariesTest
 java -cp out/test-classes NativeMapGuardTest
+java -cp out/test-classes NativeMapTileScaleTest
 # (v1.10.65, native rewrite) Wave-1 JVM tests + the new
 # native music page tests: panel values, the sorter, the
 # lag fixes, the native page's strings + sync dialog

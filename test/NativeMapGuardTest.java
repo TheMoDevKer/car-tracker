@@ -140,6 +140,29 @@ public class NativeMapGuardTest {
                 "MainActivity hosts the native container");
         check(main.contains("detailMapView"),
                 "MainActivity hosts the native detail map");
+
+        // ---- Tile rasteriser: MVT coords are scaled to 256 px. ----
+        String tiles = stripComments(read(
+                "app/src/main/java/com/cartracker/app/NativeMapTiles.java"));
+        check(tiles.contains("NativeMapMath.tileScale(layer.extent)"),
+                "rasteriser scales coords by the layer extent");
+        check(tiles.contains("buildPath(path, ft, ft.type == 3, coordScale)"),
+                "buildPath takes the coordinate scale");
+        check(tiles.contains("catch (Throwable t)"),
+                "loader thread survives a bad tile");
+
+        // ---- Map chrome clears the Hyper Island (v1.10.74 fix). ----
+        String container = stripComments(read(
+                "app/src/main/java/com/cartracker/app/NativeMapContainer.java"));
+        check(container.contains("Gravity.BOTTOM | Gravity.RIGHT")
+                        && container.contains("Gravity.BOTTOM | Gravity.LEFT"),
+                "my-location is bottom-anchored (never top-right)");
+        check(!container.contains("Gravity.TOP | Gravity.RIGHT"),
+                "no map chrome is top-right under the island");
+        check(container.contains("layoutChromeForMode"),
+                "chrome geometry is laid out per mode");
+        check(container.contains("(driving && !hide)"),
+                "zoom buttons show only in driving mode");
         System.out.println("NativeMapGuardTest: " + checks
                 + " checks passed");
     }

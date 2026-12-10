@@ -32,6 +32,21 @@ public final class NativeMapMath {
     /** Web-Mercator meters per pixel at zoom 0 on the equator. */
     public static final double MPP_Z0 = 156543.03392;
 
+    /** Tile-pixel scale for one layer's MVT extent (pure,
+     * JVM-tested): MVT coords are extent units (planetiler:
+     * 4096); a raster tile bitmap is 256 px. The rasteriser
+     * must multiply every coordinate by this, or the geometry
+     * draws 16x too large and only the top-left 1/16 of each
+     * tile can ever be visible (v1.10.74 bug: one mosaic in a
+     * small area, white map after zoom — at z15 over Kerman
+     * only 54 of 4606 feature vertices fall inside the
+     * unscaled 0..256 window). A bad extent falls back to
+     * 4096. */
+    public static float tileScale(int extent) {
+        if (extent <= 0) extent = 4096;
+        return TILE_PX / (float) extent;
+    }
+
     /** World size in pixels at zoom z (256 * 2^z). */
     public static double worldSizePx(double zoom) {
         return TILE_PX * Math.pow(2.0, zoom);

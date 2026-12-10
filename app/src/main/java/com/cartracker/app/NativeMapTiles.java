@@ -250,13 +250,26 @@ public final class NativeMapTiles {
             return new TileData(null,
                     new ArrayList<NativeMapLabels.Label>());
         }
-        Bitmap bmp = rasterize(layers, z);
-        List<NativeMapLabels.Label> labels =
-                NativeMapLabels.extract(layers, z, x, y);
-        return new TileData(bmp, labels);
+        try {
+            Bitmap bmp = rasterize(layers, z);
+            List<NativeMapLabels.Label> labels =
+                    NativeMapLabels.extract(layers, z, x, y);
+            return new TileData(bmp, labels);
+        } catch (Throwable t) {
+            // One bad tile (corrupt geometry, OOM on the weak
+            // head unit) must never kill the loader thread: a
+            // dead loader means no tile ever loads again and
+            // the map stays white after any zoom change.
+            return new TileData(null,
+                    new ArrayList<NativeMapLabels.Label>());
+        }
     }
 
-    /** Decode + draw one vector tile into a 256 px bitmap. */
+    /** Decode + draw one vector tile into a 256 px bitmap.
+     * Coordinates are scaled from the layer's MVT extent to
+     * 256 tile px (tileScale) — the styles' stroke widths are
+     * already tile px, so the coords are scaled, not the canvas
+     * (a canvas scale would shrink the strokes 16x too). */
     private Bitmap rasterize(Map<String, Mvt.Layer> layers, int z) {
         Bitmap bmp = Bitmap.createBitmap(TILE_PX, TILE_PX,
                 Bitmap.Config.RGB_565);
@@ -274,12 +287,13 @@ public final class NativeMapTiles {
         for (String layerName : DRAW_ORDER) {
             Mvt.Layer layer = layers.get(layerName);
             if (layer == null) continue;
+            float coordScale = NativeMapMath.tileScale(layer.extent);
             for (Mvt.Feature ft : layer.features) {
                 NativeMapStyle.DrawOp op = NativeMapStyle.styleFor(
                         layerName, ft.props, z);
                 if (op == null) continue;
                 if (ft.xs == null || ft.xs.length == 0) continue;
-                buildPath(path, ft, ft.type == 3);
+                buildPath(path, ft, ft.type == 3, coordScale);
                 if (op.fill && ft.type == 3) {
                     fillPaint.setColor(op.fillColor);
                     c.drawPath(path, fillPaint);
@@ -301,9 +315,11 @@ public final class NativeMapTiles {
     }
 
     /** Build a Path from a feature's flat coords, splitting at
-     * MoveTo starts (Mvt.Feature.sub); polygons close each ring. */
+     * MoveTo starts (Mvt.Feature.sub); polygons close each ring.
+     * Coords are extent units — coordScale (tileScale) maps them
+     * into the 256 px bitmap. */
     private static void buildPath(Path path, Mvt.Feature ft,
-            boolean polygon) {
+            boolean polygon, float coordScale) {
         path.reset();
         int n = ft.xs.length;
         int[] sub = ft.sub;
@@ -321,9 +337,11 @@ public final class NativeMapTiles {
             }
             if (start) {
                 if (polygon && i > 0) path.close();
-                path.moveTo(ft.xs[i], ft.ys[i]);
+                path.moveTo(ft.xs[i] * coordScale,
+                        ft.ys[i] * coordScale);
             } else {
-                path.lineTo(ft.xs[i], ft.ys[i]);
+                path.lineTo(ft.xs[i] * coordScale,
+                        ft.ys[i] * coordScale);
             }
         }
         if (polygon) path.close();

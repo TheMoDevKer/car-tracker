@@ -150,6 +150,7 @@ public class NativeMapContainer extends FrameLayout {
         handleView.setVisibility(
                 driving && !musicPageVisible ? View.VISIBLE : View.GONE);
         if (driving) phoneChip.setVisibility(View.GONE);
+        layoutChromeForMode(driving);
         refreshMapButtons();
     }
 
@@ -164,16 +165,71 @@ public class NativeMapContainer extends FrameLayout {
     private void refreshMapButtons() {
         boolean hide = musicPageVisible
                 && mapView.getMode() == NativeMapView.MODE_DRIVING;
+        boolean driving = mapView.getMode() == NativeMapView.MODE_DRIVING;
         int v = hide ? View.GONE : View.VISIBLE;
         layersBtn.setVisibility(v);
         myLocBtn.setVisibility(v);
-        zoomInBtn.setVisibility(v);
-        zoomOutBtn.setVisibility(v);
+        // Custom zoom buttons exist only in driving mode (HTML:
+        // display:none in normal mode — Leaflet's own control was
+        // the zoom UI there; here pinch / double-tap zoom).
+        int zv = (driving && !hide) ? View.VISIBLE : View.GONE;
+        zoomInBtn.setVisibility(zv);
+        zoomOutBtn.setVisibility(zv);
         handleView.setVisibility(
                 mapView.getMode() == NativeMapView.MODE_DRIVING && !hide
                         ? View.VISIBLE : View.GONE);
         if (layersPanel.getVisibility() == View.VISIBLE && hide) {
             layersPanel.setVisibility(View.GONE);
+        }
+    }
+
+    /** Move one chrome view to a gravity + margins (called by
+     * layoutChromeForMode; setLayoutParams re-lays it out). */
+    private void placeChrome(View v, int gravity, int left, int top,
+            int right, int bottom) {
+        LayoutParams lp = (LayoutParams) v.getLayoutParams();
+        lp.gravity = gravity;
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        lp.rightMargin = right;
+        lp.bottomMargin = bottom;
+        v.setLayoutParams(lp);
+    }
+
+    /** Map chrome geometry, per mode — a faithful port of
+     * livemap.html (v1.10.73): the old page put my-location at
+     * bottom-right (bottom-left in driving mode), the custom zoom
+     * buttons only in driving mode at top-left, and the layers
+     * button/panel at top-left in normal mode but bottom-left in
+     * driving mode (so they never meet the zoom buttons). The
+     * native port had put my-location top-right and the zoom
+     * buttons top-right in both modes — right under the Hyper
+     * Island, which floats top-centre above the map and eats
+     * the touches. Bottom placement clears the island in both
+     * modes and both orientations. */
+    private void layoutChromeForMode(boolean driving) {
+        if (driving) {
+            placeChrome(myLocBtn, Gravity.BOTTOM | Gravity.LEFT,
+                    dp(10), 0, 0, dp(20));
+            placeChrome(zoomInBtn, Gravity.TOP | Gravity.LEFT,
+                    dp(10), dp(10), 0, 0);
+            placeChrome(zoomOutBtn, Gravity.TOP | Gravity.LEFT,
+                    dp(10), dp(66), 0, 0);
+            placeChrome(layersBtn, Gravity.BOTTOM | Gravity.LEFT,
+                    dp(10), 0, 0, dp(76));
+            placeChrome(layersPanel, Gravity.BOTTOM | Gravity.LEFT,
+                    dp(10), 0, 0, dp(124));
+        } else {
+            placeChrome(myLocBtn, Gravity.BOTTOM | Gravity.RIGHT,
+                    0, 0, dp(10), dp(20));
+            placeChrome(zoomInBtn, Gravity.TOP | Gravity.LEFT,
+                    dp(10), dp(10), 0, 0);
+            placeChrome(zoomOutBtn, Gravity.TOP | Gravity.LEFT,
+                    dp(10), dp(66), 0, 0);
+            placeChrome(layersBtn, Gravity.TOP | Gravity.LEFT,
+                    dp(10), dp(60), 0, 0);
+            placeChrome(layersPanel, Gravity.TOP | Gravity.LEFT,
+                    dp(10), dp(108), 0, 0);
         }
     }
 
@@ -293,7 +349,9 @@ public class NativeMapContainer extends FrameLayout {
         layersPanel.addView(boundariesChk);
         refreshLayersPanel();
 
-        // "My location" button (top-right).
+        // "My location" button (JS: .myloc-btn — bottom-right in
+        // normal mode, bottom-left in driving mode; never under
+        // the top-centre Hyper Island).
         myLocBtn = new TextView(context);
         myLocBtn.setText("مکان من");
         myLocBtn.setTextSize(15);
@@ -306,8 +364,8 @@ public class NativeMapContainer extends FrameLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         mlp.rightMargin = dp(10);
-        mlp.topMargin = dp(10);
-        mlp.gravity = Gravity.TOP | Gravity.RIGHT;
+        mlp.bottomMargin = dp(20);
+        mlp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
         addView(myLocBtn, mlp);
         myLocBtn.setOnClickListener(new OnClickListener() {
             @Override
@@ -316,9 +374,10 @@ public class NativeMapContainer extends FrameLayout {
             }
         });
 
-        // Zoom +/- buttons (right edge, below my-location).
-        zoomInBtn = makeZoomButton(context, "+", dp(10), dp(64));
-        zoomOutBtn = makeZoomButton(context, "−", dp(10), dp(118));
+        // Zoom +/- buttons (JS: .zoom-btn — driving mode only,
+        // top-left; pinch / double-tap zoom in normal mode).
+        zoomInBtn = makeZoomButton(context, "+", dp(10), dp(10));
+        zoomOutBtn = makeZoomButton(context, "−", dp(10), dp(66));
         zoomInBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -420,10 +479,14 @@ public class NativeMapContainer extends FrameLayout {
                 if (listener != null) listener.onRequestMusicPage();
             }
         });
+        // Initial chrome geometry (normal mode); setMode re-lays
+        // it out whenever the mode changes.
+        layoutChromeForMode(false);
+        refreshMapButtons();
     }
 
     private TextView makeZoomButton(Context context, String text,
-            int rightMargin, int topMargin) {
+            int leftMargin, int topMargin) {
         TextView b = new TextView(context);
         b.setText(text);
         b.setTextSize(20);
@@ -433,9 +496,9 @@ public class NativeMapContainer extends FrameLayout {
         b.setBackgroundDrawable(roundedBg(Color.WHITE, 10,
                 0xFFCBD5E1, 1));
         LayoutParams lp = new LayoutParams(dp(44), dp(44));
-        lp.rightMargin = rightMargin;
+        lp.leftMargin = leftMargin;
         lp.topMargin = topMargin;
-        lp.gravity = Gravity.TOP | Gravity.RIGHT;
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
         addView(b, lp);
         return b;
     }
