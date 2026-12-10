@@ -127,6 +127,7 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/NativeMapGuardTest.java \
     test/NativeMapTileScaleTest.java \
     test/NativeMapTileLoadTest.java \
+    test/NativeMapZoomTest.java \
     test/MapChromeLayoutTest.java \
     test/DrivePanelTest.java \
     test/PanelBudgetTest.java \
@@ -200,6 +201,7 @@ java -cp out/test-classes NativeMapBoundariesTest
 java -cp out/test-classes NativeMapGuardTest
 java -cp out/test-classes NativeMapTileScaleTest
 java -cp out/test-classes NativeMapTileLoadTest
+java -cp out/test-classes NativeMapZoomTest
 java -cp out/test-classes MapChromeLayoutTest
 # (v1.10.65, native rewrite) Wave-1 JVM tests + the new
 # native music page tests: panel values, the sorter, the

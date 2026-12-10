@@ -120,6 +120,11 @@ public class NativeMapView extends View {
     private int base = BASE_VECTOR;
     private int offlineMaxZoom = 14;
     private boolean hasOffline = false;
+    /** Coverage box of the active offline file [minLat, minLon,
+     * maxLat, maxLon] (TileServer header), or null when unknown
+     * / no offline map. Cached; refreshed on the map-change
+     * paths (setOfflineInfo / setBase / reloadTiles). */
+    private double[] coverageBounds;
     private double centerLat = DEFAULT_LAT;
     private double centerLon = DEFAULT_LON;
     private float zoom = DEFAULT_ZOOM;
@@ -380,9 +385,43 @@ public class NativeMapView extends View {
     public void setOfflineInfo(boolean hasOffline, int offlineMaxZoom) {
         this.hasOffline = hasOffline;
         this.offlineMaxZoom = offlineMaxZoom > 0 ? offlineMaxZoom : 14;
+        refreshCoverageBounds();
         if (!hasOffline && base == BASE_VECTOR) {
             setBase(BASE_OSM);
         }
+    }
+
+    /** (Re)read the active offline file's coverage box from the
+     * PMTiles header. Cheap after the first open — TileServer
+     * keeps the file handle — so the map-change paths call it
+     * directly; the gesture paths use the cached value. */
+    private void refreshCoverageBounds() {
+        try {
+            coverageBounds = TileServer.coverageBounds(getContext());
+        } catch (Exception e) {
+            coverageBounds = null;
+        }
+    }
+
+    /**
+     * Clamp the centre to the offline file's coverage (v1.10.74
+     * fix 3 — belt and braces for USER-driven navigation only:
+     * zoomAt / panBy). Only on the vector base, only when the
+     * bounds are known. Deliberately NOT applied to the live-GPS
+     * paths (pollLive / stepLiveAnimation / recenterToCar /
+     * setMode): the centre there must stay truthful to the car's
+     * real position even if the car drove beyond the downloaded
+     * map — clamping it would show the wrong place with the dart
+     * off-screen. A clamped zoom/pan shows the file's edge
+     * instead of a white screen.
+     */
+    private void clampCenterToCoverage() {
+        if (base != BASE_VECTOR || coverageBounds == null) return;
+        double[] c = NativeMapMath.clampCenter(centerLat, centerLon,
+                coverageBounds[0], coverageBounds[1],
+                coverageBounds[2], coverageBounds[3]);
+        centerLat = c[0];
+        centerLon = c[1];
     }
 
     public boolean hasOffline() {
@@ -440,12 +479,14 @@ public class NativeMapView extends View {
         // the failure state resets; the LRU evicts the old base
         // as the new tiles arrive.
         tiles.clearErrors();
+        refreshCoverageBounds();
         invalidate();
     }
 
     /** Drop the tile cache (active map changed). */
     public void reloadTiles() {
         tiles.clear();
+        refreshCoverageBounds();
         invalidate();
     }
 
@@ -663,6 +704,7 @@ public class NativeMapView extends View {
         worldY += r[1];
         centerLon = NativeMapMath.worldXToLon(worldX, zoom);
         centerLat = NativeMapMath.worldYToLat(worldY, zoom);
+        clampCenterToCoverage();
         long now = System.currentTimeMillis();
         followUntil = now + MANUAL_PAUSE_MS;
         invalidate();
@@ -670,19 +712,33 @@ public class NativeMapView extends View {
 
     /** Zoom to nz keeping the point under (fx, fy) fixed on screen
      * (pinch focus / double-tap point). A manual zoom pauses
-     * auto-zoom for 8 s (JS: zoomend -> manualUntil). */
+     * auto-zoom for 8 s (JS: zoomend -> manualUntil).
+     *
+     * (v1.10.74 fix 3) the anchor's world px scale by 2^(nz - z),
+     * so the new camera is anchorNew - anchorOld + centreOld,
+     * where centreOld is the old centre in OLD-zoom world px
+     * (NativeMapMath.zoomAnchorCenter). The old code subtracted
+     * (after - before) instead, which set the new centre's world
+     * px at the NEW zoom to the old centre's world px at the OLD
+     * zoom: every zoom-in halved the world fraction — Kerman
+     * 30.28/57.08 jumped to lat 72.10 / lon -61.46 (7700 km,
+     * outside every offline file, so the map went white) — and
+     * every zoom-out doubled it (lat -75.06 / lon 294.17). */
     private void zoomAt(float fx, float fy, float nz) {
         nz = clampZoom(nz);
         if (nz == zoom) return;
         double[] before = screenToWorld(fx, fy, zoom);
+        double centerWorldXOld =
+                NativeMapMath.lonToWorldX(centerLon, zoom);
+        double centerWorldYOld =
+                NativeMapMath.latToWorldY(centerLat, zoom);
+        double[] c = NativeMapMath.zoomAnchorCenter(
+                before[0], before[1],
+                centerWorldXOld, centerWorldYOld, zoom, nz);
         zoom = nz;
-        double[] after = screenToWorld(fx, fy, zoom);
-        double worldX = NativeMapMath.lonToWorldX(centerLon, zoom);
-        double worldY = NativeMapMath.latToWorldY(centerLat, zoom);
-        worldX -= (after[0] - before[0]);
-        worldY -= (after[1] - before[1]);
-        centerLon = NativeMapMath.worldXToLon(worldX, zoom);
-        centerLat = NativeMapMath.worldYToLat(worldY, zoom);
+        centerLon = NativeMapMath.worldXToLon(c[0], zoom);
+        centerLat = NativeMapMath.worldYToLat(c[1], zoom);
+        clampCenterToCoverage();
         manualUntil = System.currentTimeMillis() + MANUAL_PAUSE_MS;
         invalidate();
     }

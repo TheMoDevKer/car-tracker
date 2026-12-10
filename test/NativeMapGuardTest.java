@@ -212,6 +212,36 @@ public class NativeMapGuardTest {
                 "app/src/main/java/com/cartracker/app/MainActivity.java"));
         check(main2.contains("setIslandBottomDp("),
                 "MainActivity reports the measured island bottom");
+
+        // ---- Fix 3 (device report 2026-12-11 03:13): white map
+        // on zoom — the map jumped to a point with no tiles.
+        // zoomAt must use the anchored formula, the old
+        // subtraction must be gone, and user-driven navigation
+        // must clamp to the offline file's coverage. ----
+        check(view.contains("zoomAnchorCenter("),
+                "zoomAt uses the anchored-zoom formula");
+        check(!view.contains("after[0] - before[0]"),
+                "old zoom subtraction is gone");
+        check(!view.contains("double[] after = screenToWorld"),
+                "zoomAt no longer reads the anchor at the new zoom");
+        check(view.contains("clampCenterToCoverage()"),
+                "view clamps user navigation to the coverage");
+        check(countOccurrences(view, "clampCenterToCoverage();") >= 2,
+                "clamp runs in both zoomAt and panBy");
+        check(view.contains("coverageBounds = TileServer.coverageBounds("),
+                "view reads coverage from the PMTiles header");
+        String math = stripComments(read(
+                "app/src/main/java/com/cartracker/app/NativeMapMath.java"));
+        check(math.contains("zoomAnchorCenter"),
+                "NativeMapMath has the anchored-zoom helper");
+        check(math.contains("clampCenter"),
+                "NativeMapMath has the coverage clamp helper");
+        check(tileServer.contains("coverageBounds("),
+                "TileServer exposes the file coverage box");
+        check(pmTiles.contains("public final double minLon"),
+                "PmTiles parses the header coverage box");
+        check(pmTiles.contains("i32le(h, 102)"),
+                "PmTiles reads minLon from header bytes 102-105");
         System.out.println("NativeMapGuardTest: " + checks
                 + " checks passed");
     }

@@ -183,6 +183,56 @@ public final class NativeMapMath {
     }
 
     /**
+     * New camera world-px (at zoom nz) after an anchored zoom
+     * (v1.10.74 fix 3). The anchor's world px at the old zoom
+     * (`anchorWorldX/Y`) scale by 2^(nz - z) when the zoom
+     * changes — world px double per zoom level — so the new
+     * camera is anchorNew - anchorOld + centreOld, where
+     * centreOld is the old centre in OLD-zoom world px
+     * (`centerWorldXOld/YOld`). Returns [worldX, worldY] at
+     * zoom nz. (The centre argument is deliberately the OLD
+     * zoom's value: anchorNew - anchorOld + centreOld(nz)
+     * would be off by one factor of two — for a centre anchor
+     * it gives 3x the centre instead of 2x.)
+     *
+     * The old code did centre(nz) - (after - before), where
+     * after/before are the anchor's world px at nz/z: for a
+     * centre anchor that is centre(nz) - (centre(nz) -
+     * centre(z)) = centre(z) — the new centre's world px at
+     * the NEW zoom equalled the old centre's world px at the
+     * OLD zoom. Every zoom-in halved the world fraction (Kerman
+     * 30.28/57.08 at z15 jumped to lat 72.10 / lon -61.46, 7700
+     * km away, outside every offline file — white map) and
+     * every zoom-out doubled it (lat -75.06 / lon 294.17).
+     * Pinch zoom drifted the same way, one bad step at a time.
+     */
+    public static double[] zoomAnchorCenter(double anchorWorldX,
+            double anchorWorldY, double centerWorldXOld,
+            double centerWorldYOld, double oldZoom, double newZoom) {
+        double factor = Math.pow(2.0, newZoom - oldZoom);
+        return new double[] {
+            anchorWorldX * factor - anchorWorldX + centerWorldXOld,
+            anchorWorldY * factor - anchorWorldY + centerWorldYOld };
+    }
+
+    /**
+     * Clamp a centre to a coverage box [minLat, minLon, maxLat,
+     * maxLon] (v1.10.74 fix 3 — belt and braces for user-driven
+     * navigation: even if a zoom or pan ever computed a centre
+     * outside the offline file, the map shows the file's edge
+     * instead of a white screen). Returns [lat, lon].
+     */
+    public static double[] clampCenter(double lat, double lon,
+            double minLat, double minLon,
+            double maxLat, double maxLon) {
+        if (lat < minLat) lat = minLat;
+        if (lat > maxLat) lat = maxLat;
+        if (lon < minLon) lon = minLon;
+        if (lon > maxLon) lon = maxLon;
+        return new double[] { lat, lon };
+    }
+
+    /**
      * Inverse-rotate a screen point (sx, sy) around a pivot
      * (px, py) by +headingDeg, i.e. back into unrotated content
      * space. The view draws tiles unrotated and lets the canvas

@@ -76,6 +76,36 @@ public final class TileServer {
         }
     }
 
+    /** Coverage box of the active offline file, from the PMTiles
+     * header: [minLat, minLon, maxLat, maxLon], or null when
+     * there is no offline map (v1.10.74 fix 3 — the native map
+     * clamps user-driven navigation to this box). Opens the file
+     * with the same double-checked pattern as tileBytes; the
+     * read itself runs outside the lock. */
+    public static double[] coverageBounds(Context ctx) {
+        String mapId = MapBridge.activeMapId(ctx);
+        if (mapId == null || mapId.isEmpty()) return null;
+        PmTiles p = pm;
+        if (p == null || !mapId.equals(pmMapId)) {
+            synchronized (pmLock) {
+                p = pm;
+                if (p == null || !mapId.equals(pmMapId)) {
+                    closeLocked();
+                    File f = MapBridge.mapFile(ctx, mapId);
+                    if (f == null || !f.exists()) return null;
+                    try {
+                        p = new PmTiles(f);
+                    } catch (Exception e) {
+                        return null;
+                    }
+                    pm = p;
+                    pmMapId = mapId;
+                }
+            }
+        }
+        return new double[] { p.minLat, p.minLon, p.maxLat, p.maxLon };
+    }
+
     /** Release the .pmtiles handle and the tile cache (call from
      * MainActivity.onDestroy, and whenever the active map
      * changes — the next tile request reopens it). */

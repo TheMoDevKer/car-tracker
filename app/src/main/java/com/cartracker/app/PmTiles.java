@@ -37,6 +37,17 @@ public final class PmTiles {
     public final int minZoom;
     public final int maxZoom;
     public final long numTileEntries;
+    /** Coverage from the v3 header (bytes 102-117, i32 LE / 1e7):
+     * the lon/lat box the archive actually covers. The native
+     * map clamps user-driven navigation to this box, so a zoom
+     * or pan can never strand the centre on empty ocean with no
+     * tiles at any zoom (v1.10.74 fix 3: zoom used to jump the
+     * centre from Kerman to lat 72 / lon -61 — outside every
+     * offline file — and the map went white). */
+    public final double minLon;
+    public final double minLat;
+    public final double maxLon;
+    public final double maxLat;
 
     private final RandomAccessFile raf;
     private final long rootDirOffset;
@@ -88,6 +99,10 @@ public final class PmTiles {
             tileType = h[99] & 0xFF;
             minZoom = h[100] & 0xFF;
             maxZoom = h[101] & 0xFF;
+            minLon = i32le(h, 102) / 1e7;
+            minLat = i32le(h, 106) / 1e7;
+            maxLon = i32le(h, 110) / 1e7;
+            maxLat = i32le(h, 114) / 1e7;
             root = parseDirectory(readRange(rootDirOffset, rootDirLength));
         } catch (IOException e) {
             try { raf.close(); } catch (IOException ignored) {}
@@ -252,6 +267,12 @@ public final class PmTiles {
             v = (v << 8) | (b[off + i] & 0xFFL);
         }
         return v;
+    }
+
+    /** Little-endian signed 32-bit int (header lon/lat fields). */
+    private static int i32le(byte[] b, int off) {
+        return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8)
+                | ((b[off + 2] & 0xFF) << 16) | (b[off + 3] << 24);
     }
 
     private static final class Varint {
