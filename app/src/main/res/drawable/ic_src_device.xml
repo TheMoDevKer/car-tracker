@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device source icon (v1.10.65, native music page): the
+     storage glyph from the HTML source switch
+     (#musicSrcLocalBtn): a rectangle with two small squares.
+     fill currentColor so the button tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.8"
+        android:pathData="M4,6h16a1,1 0 0 1 1,1v10a1,1 0 0 1 -1,1H4a1,1 0 0 1 -1,-1V7a1,1 0 0 1 1,-1z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M6.5,8.5h2v2h-2zM6.5,13h2v2h-2z" />
+</vector>

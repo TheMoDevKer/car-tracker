@@ -1,0 +1,2092 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link href="leaflet.css" rel="stylesheet">
+<script src="leaflet.js"></script>
+<script src="Leaflet.VectorGrid.js"></script>
+<script src="pbf.js"></script>
+<script src="drive.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; }
+  /* Driving mode (v1.7.1): the map lives in #mapWrap, which is the
+     whole screen in normal mode. In driving mode #drivePagerWrap
+     (the map page + the music page, v1.8.0) is the left-hand part
+     and the right-hand part is the drive panel. The wrapper clips
+     the enlarged rotated map (overflow hidden). */
+  #mapWrap { position: absolute; top: 0; bottom: 0; left: 0; right: 0; overflow: hidden; }
+  #map { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #f2efe9; }
+  .max-pin {
+    width: 22px; height: 22px;
+    background: #F59E0B; border: 3px solid #FFFFFF;
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+    box-shadow: 0 0 6px rgba(0,0,0,0.5);
+  }
+  .user-dot {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #2563EB; border: 3px solid #FFFFFF;
+    box-shadow: 0 0 8px rgba(37,99,235,0.8);
+  }
+  /* Driving-mode position icon (heading-up): a sharp-tipped
+     navigation dart, 52 px (v1.7.7 — the old 36 px rounded car
+     was too small to read at a glance on the head unit). The
+     map rotates under it; the icon is counter-rotated so it
+     always points up the screen. No drop-shadow filter: the
+     dark casing gives the contrast, and a blur pass every frame
+     is expensive on the head unit's GPU. */
+  .car-arrow { width: 52px; height: 52px; }
+  .car-arrow svg { display: block; width: 52px; height: 52px; }
+  /* Map-label rotation (v1.7.7): labels rotate about their own
+     centre (50% 50%), so a label stays pinned to its geographic
+     point at any heading. The old origin (0 0, the marker
+     corner) swung every label off its road as the heading
+     changed. */
+  .lbl-rot { position: absolute; left: 0; top: 0; line-height: 1; transform-origin: 50% 50%; }
+  /* Driving-mode overscan (v1.7.7): the map rotates in 2D in
+     driving mode, so it is the square circumscribed over the
+     driving viewport (768x600 on the head unit since v1.10.16
+     made the panel 25%: 975 px side), centred — no corner
+     gaps at any heading. The old 130% x 200% came with the
+     45° perspective tilt (v1.7.3), which is gone: the tilt
+     forced 2.6x more tiles through the slow bridge and
+     distorted the labels off their roads. The height grew
+     157% -> 166% in v1.10.16: at 157% the half-height
+     (471 px) was shorter than the viewport's corner distance
+     (487 px), so a corner could peek out near 52° of
+     rotation; 166% (498 px) restores the margin. */
+  #map.rot { width: 134%; height: 166%; left: -17%; top: -33%; bottom: auto; }
+  /* Driving-mode split layout (v1.7.1, panel native since
+     v1.10.65, HTML panel deleted v1.10.69): in driving mode
+     the pager is the left 75% of the screen and the right
+     25% is the native DrivePanelView outside this page.
+     The panel width is shared with the pager wrapper
+     through one variable. */
+  /* (v1.10.16) the panel is 25% of the page width at every
+     width — 25vw = 256 px on the 1024 px head unit, so the
+     pager is 75% (768 px). The old fixed 320 px and the
+     36vw narrow-screen rule are gone. (v1.10.70) was 30vw;
+     (v1.10.72) back to 25vw for the user's 25/50/25. */
+  :root { --drive-panel-w: 25vw; }
+  /* (v1.8.0) the driving offset moved to #drivePagerWrap below —
+     the map is now a page inside the pager. */
+  body.driving #mapWrap { background: #f8f4f0; }
+  /* In driving mode the layers button/panel move into the map
+     area (left side), above the my-location button. */
+  body.driving .layers-btn { left: 10px; right: auto; top: auto; bottom: 76px; }
+  body.driving .layers-panel { left: 10px; right: auto; top: auto; bottom: 124px; }
+  /* Driving-mode zoom buttons (v1.7.8): the Leaflet zoom/scale
+     controls live inside #map, which rotates in driving mode -
+     they spin off-screen. These native buttons sit outside
+     #mapWrap (top-left) and only show while driving. */
+  .zoom-btn { display: none; position: absolute; top: 10px; left: 10px; z-index: 1000;
+    width: 48px; height: 48px; background: #FFFFFF; border: 1px solid #CBD5E1;
+    border-radius: 10px; font-family: Tahoma, sans-serif; font-size: 24px;
+    font-weight: bold; color: #0F172A; box-shadow: 0 1px 4px rgba(0,0,0,0.2); }
+  #zoomOutBtn { top: 66px; }
+  body.driving .zoom-btn { display: block; }
+  body.driving .leaflet-control-zoom, body.driving .leaflet-control-scale { display: none; }
+  /* "My location" button (normal mode): recenter on the car. */
+  .myloc-btn { position: absolute; bottom: 20px; right: 10px; z-index: 1000;
+    background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 10px;
+    padding: 10px 14px; font-family: Tahoma, sans-serif; font-size: 15px;
+    font-weight: bold; color: #0F172A; box-shadow: 0 1px 4px rgba(0,0,0,0.2); }
+  /* In driving mode the map is on the left, so the button moves
+     with it (v1.8.0). */
+  body.driving .myloc-btn { left: 10px; right: auto; }
+  /* Driving pager (v1.8.0): in driving mode the map area is a
+     two-page horizontal pager — page 1 the driving map, page 2
+     the music player. The pager is LTR so the page order is
+     map-then-music and scrollLeft 0 is the map; the music page
+     itself is RTL. Leaflet captures horizontal drags on the map,
+     so the map page is switched with the edge handle, the dots
+     or the buttons; the music page swipes natively. */
+  #drivePagerWrap { position: absolute; top: 0; bottom: 0; left: 0; right: 0; overflow: hidden; }
+  body.driving #drivePagerWrap { right: var(--drive-panel-w); }
+  #drivePager { position: absolute; top: 0; bottom: 0; left: 0; right: 0; overflow: hidden; }
+  body.driving #drivePager { display: flex; direction: ltr; overflow-x: auto;
+    scroll-snap-type: x mandatory; scrollbar-width: none; }
+  /* (v1.10.69) the music page is an EMPTY pager page: it exists
+     only so the pager still has two pages to swipe between
+     (settling on page 1 -> Android.setMusicPageVisible shows
+     the native music page over it). It carries NO player
+     markup, CSS or JS — the HTML player was deleted with
+     the drive panel. Solid dark background so nothing stale
+     can show through while the native page opens. */
+  #musicPage { display: none; }
+  body.driving #musicPage { display: block; flex: 0 0 100%; height: 100%;
+    scroll-snap-align: start; background: #0F172A; }
+  #drivePager::-webkit-scrollbar { display: none; }
+  body.driving #mapWrap { position: relative; flex: 0 0 100%; height: 100%;
+    left: auto; right: auto; scroll-snap-align: start; }
+  /* (v1.10.14) phone status chip — liquid glass, 30%
+     transparency (background alpha 0.7). Top-left of the
+     MAP (#mapWrap), never over the island (centred) or the
+     map centre. Driving mode: below the custom zoom buttons
+     (10..58 and 66..114 px). Normal mode: right of the
+     Leaflet zoom control. pointer-events: none, so it never
+     blocks map touches. Shown only while a phone is
+     connected (JS toggles display). */
+  #phoneChip { position: absolute; z-index: 850; pointer-events: none;
+    display: flex; align-items: center; gap: 8px;
+    padding: 5px 10px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.7);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    color: #F1F5F9; font-size: 12px; line-height: 1; direction: ltr;
+    white-space: nowrap; }
+  body.driving #phoneChip { left: 10px; top: 124px; }
+  /* (v1.10.21, panel native since v1.10.65) in driving mode
+     the floating chip is hidden: the same status renders
+     in the native DrivePanelView instead — no duplicate,
+     nothing lost. The !important beats the inline
+     display:flex the script sets when connected. */
+  body.driving #phoneChip { display: none !important; }
+  body:not(.driving) #phoneChip { left: 56px; top: 10px; }
+  #phoneChip .pc-bat { display: flex; align-items: center; gap: 4px; font-weight: bold; }
+  /* (v1.10.21) the chip's signal bars. (v1.10.69: the
+     drive-panel row that once shared them is gone.) */
+  .pc-sig { display: flex; align-items: flex-end; gap: 1.5px; height: 11px; }
+  .pc-sig i { width: 3px; background: currentColor; border-radius: 1px; opacity: 0.25; }
+  .pc-sig i:nth-child(1) { height: 4px; }
+  .pc-sig i:nth-child(2) { height: 6px; }
+  .pc-sig i:nth-child(3) { height: 8px; }
+  .pc-sig i:nth-child(4) { height: 11px; }
+  .pc-sig i.on { opacity: 1; }
+  #phoneChip .pc-op { color: #CBD5E1; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  /* (v1.10.21) network-type pill (4G / H+ / E / 5G …),
+     in the chip and in the panel row. Empty when the
+     phone reports no type, so it hides itself. */
+  .pc-net { font-size: 13px; font-weight: bold; color: #38BDF8; background: #0F2A3D;
+    border: 1px solid #155E75; border-radius: 4px; padding: 1px 5px; }
+  .pc-net:empty { display: none; }
+
+  /* Pager dots + edge handle: only in driving mode. The map's own
+     buttons (zoom / layers / my-location) belong to the map page,
+     so they hide while the music page is showing. */
+  #pagerDots, #pagerHandle { display: none; }
+  body.driving #pagerDots { display: flex; position: absolute; bottom: 12px; left: 50%;
+    transform: translateX(-50%); gap: 10px; z-index: 1000; }
+  #pagerDots .dot { width: 12px; height: 12px; border-radius: 50%;
+    background: rgba(255,255,255,0.45); border: 1px solid rgba(255,255,255,0.7); }
+  #pagerDots .dot.active { background: #FFFFFF; }
+  /* (v1.10.3) the handle sits on the RIGHT edge of the map now;
+     the chevron still points left — that is the swipe direction
+     towards the music page. */
+  body.driving #pagerHandle { display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 2px; position: absolute; top: 50%; right: 0;
+    transform: translateY(-50%); width: 36px; height: 120px; z-index: 1000;
+    background: rgba(15,23,42,0.75); color: #FFFFFF; border: none;
+    border-radius: 12px 0 0 12px; font-family: Tahoma, sans-serif;
+    font-size: 15px; font-weight: bold; }
+  body.driving.music-page .zoom-btn, body.driving.music-page .layers-btn,
+  body.driving.music-page .layers-panel, body.driving.music-page .myloc-btn,
+  body.driving.music-page #pagerHandle { display: none !important; }
+  /* Vector-text labels (regular Leaflet divIcon markers). The text is
+     real HTML, rendered by the browser as vector text, so it stays
+     sharp at any zoom — never a raster image. Sizes and colours
+     follow the OSM Bright style (openmaptiles/osm-bright-gl-style):
+     road names 12px #765, water 14px italic #74aee9, places 14px
+     bold #333, POI/airport 12px #666. Halo is the OSM Bright
+     background #f8f4f0. */
+  .map-label { background: transparent; border: none; pointer-events: none; }
+  .map-label span {
+    display: inline-block;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    color: #333333;
+    font-family: Tahoma, sans-serif;
+    text-shadow: 0 0 3px #f8f4f0, 0 0 3px #f8f4f0, 1px 0 0 #f8f4f0, -1px 0 0 #f8f4f0, 0 1px 0 #f8f4f0, 0 -1px 0 #f8f4f0;
+  }
+  .lbl-place span { font-size: 14px; font-weight: bold; }
+  .lbl-street span { font-size: 12px; color: #776655; }
+  .lbl-poi span { font-size: 12px; color: #666666; }
+  .lbl-county span { font-size: 12px; font-weight: bold; }
+  .lbl-province span { font-size: 14px; font-weight: bold; }
+  #map { background: #f8f4f0; }
+
+  /* Layers button + panel (v1.5.1): pick the base map and the
+     province/county overlay. Big touch targets for the head unit. */
+  .layers-btn { position: absolute; top: 60px; left: 10px; z-index: 1000;
+    background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 10px;
+    padding: 8px 14px; font-family: Tahoma, sans-serif; font-size: 15px;
+    font-weight: bold; color: #0F172A; box-shadow: 0 1px 4px rgba(0,0,0,0.2); }
+  .layers-panel { position: absolute; top: 108px; left: 10px; z-index: 1000;
+    background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 12px;
+    padding: 10px 12px; font-family: Tahoma, sans-serif; font-size: 15px;
+    color: #0F172A; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    min-width: 210px; direction: rtl; }
+  .layers-title { font-weight: bold; margin-bottom: 6px; }
+  .layers-row { padding: 8px 10px; border-radius: 8px; }
+  .layers-row.active { background: #E0F2FE; color: #0284C7; font-weight: bold; }
+  .layers-row.disabled { color: #94A3B8; }
+  .layers-check { display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; margin-top: 6px; border-top: 1px solid #E2E8F0; }
+  .layers-check input { width: 18px; height: 18px; }
+</style>
+</head>
+<body class="driving">
+<div id="drivePagerWrap">
+  <div id="drivePager">
+    <div id="mapWrap"><div id="map"></div>
+    <!-- (v1.10.14) phone status chip (CarLink 0x0B): battery /
+         signal / operator, liquid glass, top-left of the map.
+         Shown only while a phone is connected; it never takes
+         touches (pointer-events: none) and never covers the
+         island (centred) or the map centre. -->
+    <div id="phoneChip" style="display: none;">
+      <span class="pc-bat"><svg id="phoneBatSvg" viewBox="0 0 28 14" width="22" height="11" aria-hidden="true"><rect x="0.5" y="0.5" width="23" height="13" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.7"/><rect id="phoneBatFill" x="2.5" y="2.5" width="0" height="9" rx="1.5" fill="currentColor"/><path id="phoneBatBolt" d="M14 3 L10.5 8 H13 L12 11.5 L15.5 6.5 H13 Z" fill="#FFFFFF" style="display: none;"/><rect x="24.5" y="4.5" width="3" height="5" rx="1" fill="currentColor" fill-opacity="0.7"/></svg><span id="phoneBatPct"></span></span>
+      <span class="pc-sig" id="phoneSigBars"><i></i><i></i><i></i><i></i></span>
+      <span class="pc-net" id="phoneNet"></span>
+      <span class="pc-op" id="phoneOp"></span>
+    </div>
+    </div>
+  <div id="musicPage"></div>
+  </div>
+  <div id="pagerDots"><span class="dot active"></span><span class="dot"></span></div>
+  <div id="pagerHandle"><span>‹</span><span>موزیک</span></div>
+</div>
+
+<button id="layersBtn" class="layers-btn">لایه‌ها</button>
+<button id="myLocBtn" class="myloc-btn">◎ مکان من</button>
+<button id="zoomInBtn" class="zoom-btn">+</button>
+<button id="zoomOutBtn" class="zoom-btn">−</button>
+<div id="layersPanel" class="layers-panel" style="display:none">
+  <div class="layers-title">لایه‌های نقشه</div>
+  <div class="layers-row" data-base="vector">آفلاین (OSM)</div>
+  <div class="layers-row" data-base="osm">OSM آنلاین</div>
+  <div class="layers-row" data-base="street">خیابان (Esri)</div>
+  <div class="layers-row" data-base="satellite">ماهواره (Esri)</div>
+  <label class="layers-check"><input type="checkbox" id="boundariesChk"> تقسیمات استانی و شهرستانی</label>
+</div>
+
+<script>
+  // Offline vector tiles come from https://tiles.local/{z}/{x}/{y},
+  // answered on the Java side by TileServer.shouldInterceptRequest
+  // (native gunzip + tile cache) - no Base64 bridge, no JS gunzip.
+
+  var ESRI_STREET = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+  var ESRI_SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+  var OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+  var osmLayer = L.tileLayer(OSM, { attribution: '© OpenStreetMap contributors', maxZoom: 19 });
+  var esriStreetLayer = L.tileLayer(ESRI_STREET, { attribution: 'Powered by Esri', maxZoom: 19 });
+  var esriSatLayer = L.tileLayer(ESRI_SAT, { attribution: 'Powered by Esri', maxZoom: 19 });
+
+  // Stage 3 — automatic offline fallback: if several online tiles
+  // fail in a row, the online source is unreachable (no internet /
+  // VPN off), so switch to the offline vector map when it exists.
+  var __tileErrCount = 0;
+  var __tileErrTimer = null;
+  function onRasterTileError() {
+    __tileErrCount++;
+    if (__tileErrTimer) clearTimeout(__tileErrTimer);
+    __tileErrTimer = setTimeout(function () { __tileErrCount = 0; }, 5000);
+    if (__tileErrCount >= 3 && currentBase !== 'vector') {
+      __tileErrCount = 0;
+      try {
+        if (window.Android && Android.hasOfflineMap && Android.hasOfflineMap()) {
+          setBaseMap('vector');
+          if (window.Android && Android.onMapError) Android.onMapError('اتصال آنلاین قطع شد — برگشت به نقشه آفلاین');
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+  osmLayer.on('tileerror', onRasterTileError);
+  esriStreetLayer.on('tileerror', onRasterTileError);
+  esriSatLayer.on('tileerror', onRasterTileError);
+
+  // Offline vector layer (PMTiles via TileServer.shouldInterceptRequest).
+  // Styles follow the openmaptiles layer names present in the file.
+  // Why Leaflet (not MapLibre): MapLibre loads tiles in a Web Worker
+  // whose fetch() we cannot reach; Leaflet fetches on the main thread
+  // and the request is answered by shouldInterceptRequest.
+  //
+  // Lessons from reading Leaflet.VectorGrid.js (v0.3.3/v0.3.4):
+  //  - A layer OMITTED from vectorTileLayerStyles renders with
+  //    Leaflet's DEFAULT blue path style — it is NOT hidden.
+  //  - `radius: 0` is falsy, so the default radius 10 is used.
+  //  - divIcon and canvas-image icons do NOT work for text here:
+  //    VectorGrid draws point icons as an <image>/drawImage with an
+  //    iconUrl; a divIcon has no iconUrl, and a canvas image is a
+  //    raster that pixelates on zoom. Also, transportation_name and
+  //    water_name are LINESTRING features (not points), so an `icon`
+  //    style makes VectorGrid draw them as a default BLUE LINE —
+  //    that is why the streets turned blue.
+  //  So: names are NOT styled in this layer at all. The name layers
+  //  are skipped here (return []) and rendered by the label manager
+  //  below as real HTML text markers (true vector text, crisp at any
+  //  zoom). Place/peak keep only their small dots in this layer.
+  function faName(p) {
+    return (p && (p['name:fa'] || p.name || p.name_en || p.name_int)) || '';
+  }
+  var vectorStyles = {
+    water: { fill: true, fillColor: '#a0c8f0', fillOpacity: 1, color: '#a0c8f0', weight: 1 },
+    waterway: { color: '#a0c8f0', weight: 2 },
+    landcover: function (p) {
+      var c = p.class;
+      if (c === 'wood' || c === 'forest') return { fill: true, fillColor: '#c8e6c9', fillOpacity: 1, color: '#c8e6c9', weight: 0 };
+      if (c === 'grass' || c === 'meadow') return { fill: true, fillColor: '#d9ecd9', fillOpacity: 1, color: '#d9ecd9', weight: 0 };
+      if (c === 'sand' || c === 'beach') return { fill: true, fillColor: '#f5e9c8', fillOpacity: 1, color: '#f5e9c8', weight: 0 };
+      if (c === 'ice') return { fill: true, fillColor: '#eef4f7', fillOpacity: 1, color: '#eef4f7', weight: 0 };
+      return { fill: true, fillColor: '#e8e8e0', fillOpacity: 1, color: '#e8e8e0', weight: 0 };
+    },
+    landuse: function (p) {
+      var c = p.class;
+      if (c === 'park' || c === 'grass' || c === 'meadow') return { fill: true, fillColor: '#c8e6c9', fillOpacity: 1, color: '#c8e6c9', weight: 0 };
+      if (c === 'residential' || c === 'commercial' || c === 'industrial') return { fill: true, fillColor: '#efefef', fillOpacity: 1, color: '#efefef', weight: 0 };
+      if (c === 'cemetery') return { fill: true, fillColor: '#ddd9cd', fillOpacity: 1, color: '#ddd9cd', weight: 0 };
+      return { fill: true, fillColor: '#f2efe9', fillOpacity: 1, color: '#f2efe9', weight: 0 };
+    },
+    park: { fill: true, fillColor: '#c8e6c9', fillOpacity: 1, color: '#c8e6c9', weight: 0 },
+    // Zoom tiers (v1.7.6, user order 2026-11-19 — each zoom draws
+    // only the roads/buildings useful at that zoom, so the weak head
+    // unit is not drawing the whole city at every zoom):
+    //  - motorway/trunk/primary: every zoom (the skeleton)
+    //  - secondary: z10+, tertiary + rail: z12+
+    //  - minor/service/track: z14+, paths: z15+
+    //  - buildings: z15+ only (the heaviest polygon load in a city)
+    // VectorGrid calls style functions with (properties, tileZoom),
+    // and returning [] skips the feature entirely — no canvas work.
+    // Water, landcover/landuse, parks and boundaries stay at every
+    // zoom: few large polygons, and they are the orientation frame.
+    building: function (p, z) {
+      if (z < 15) return [];
+      return { fill: true, fillColor: '#d9d0c9', fillOpacity: 1, color: '#b8a99c', weight: 1 };
+    },
+    boundary: { color: '#9b8f7a', weight: 1, dashArray: '4,3', fill: false },
+    transportation: function (p, z) {
+      var c = p.class;
+      if (c === 'motorway' || c === 'trunk') return { color: '#e990a0', weight: 4 };
+      if (c === 'primary') return { color: '#fcd6a4', weight: 3 };
+      if (c === 'secondary') {
+        if (z < 10) return [];
+        return { color: '#f7fabf', weight: 2 };
+      }
+      if (c === 'tertiary') {
+        if (z < 12) return [];
+        return { color: '#ffffff', weight: 2 };
+      }
+      if (c === 'rail') {
+        if (z < 12) return [];
+        return { color: '#999999', weight: 2, dashArray: '6,3' };
+      }
+      if (c === 'path' || c === 'pedestrian' || c === 'footway' || c === 'cycleway') {
+        if (z < 15) return [];
+        return { color: '#d8d8d8', weight: 1 };
+      }
+      if (z < 14) return []; // minor / service / track / unknown
+      return { color: '#ffffff', weight: 2 };
+    },
+    // Names are rendered by the label manager below (true vector
+    // text), so these layers are skipped here — otherwise
+    // transportation_name / water_name linestrings draw as blue
+    // lines and their names never appear.
+    // place and poi are skipped too: OSM Bright draws NO dot for a
+    // place or a POI, only its name (a POI gets a proper icon from
+    // a sprite, which we do not have). The dark dots for places and
+    // the grey dots for POIs were the unexplained black/grey
+    // circles on the map. Their names still come from the label
+    // manager, so nothing is lost.
+    // mountain_peak is skipped too (2026-11-06): its small brown
+    // dot was the brown circles left on the map. The peak NAME
+    // still comes from the label manager (z11, brown text).
+    mountain_peak: function () { return []; },
+    place: function () { return []; },
+    transportation_name: function () { return []; },
+    water_name: function () { return []; },
+    aerodrome_label: function () { return []; },
+    // Skip these layers entirely (returning []), otherwise VectorGrid
+    // draws them with its default blue style.
+    housenumber: function () { return []; },
+    poi: function () { return []; },
+    aeroway: { color: '#999999', weight: 1, fill: true, fillColor: '#e8e8e8', fillOpacity: 1 },
+    aerialway: { color: '#999999', weight: 1 }
+  };
+  // Deepest zoom the active offline file has. The Iran overview
+  // goes to 14; a province map (e.g. Kerman) goes to 16. Asked
+  // from the Android bridge so the page always matches the file
+  // the bridge is reading; 14 is the fallback (desktop testing
+  // without the bridge).
+  var OFFLINE_MAX_ZOOM = 14;
+  try {
+    if (window.Android && Android.getOfflineMaxZoom) {
+      var mz = Android.getOfflineMaxZoom();
+      if (mz > 0) OFFLINE_MAX_ZOOM = mz;
+    }
+  } catch (e) { /* keep 14 */ }
+
+  var vectorLayer = L.vectorGrid.protobuf('https://tiles.local/{z}/{x}/{y}', {
+    maxNativeZoom: OFFLINE_MAX_ZOOM,
+    vectorTileLayerStyles: vectorStyles,
+    interactive: false,
+    attribution: '© OpenMapTiles © OpenStreetMap contributors'
+  });
+
+  var map = L.map('map', {
+    center: [32.5, 54.0],
+    zoom: 6,
+    zoomControl: false,
+    attributionControl: true
+  });
+  // No Leaflet zoom control: zoom is the native Android FAB column
+  // (v0.4.7). The scale bar and the attribution sit at the bottom
+  // (v0.4.23: the top of the map holds the search bar), clear of
+  // the bottom overlay cards (lifted 34 dp).
+  map.attributionControl.setPosition('bottomleft');
+  L.control.zoom({ position: 'bottomleft' }).addTo(map);
+  L.control.scale({ metric: true, imperial: false, position: 'bottomright' }).addTo(map);
+
+  // ---- Province / county overlay (v0.4.15–0.4.18) ----
+  // Polygons built from the local OSM extract (admin_level 4/5
+  // relations, ways chained into rings, ~55 m simplification per
+  // way so shared borders stay identical) — the geoBoundaries
+  // polygons they replace were visibly inaccurate. Each feature
+  // carries its Persian name (name_fa) and its fill color (color),
+  // assigned offline by graph coloring over a 14-color palette so
+  // no two neighbouring areas share a color. Rendered as coloured
+  // fills (adjustable opacity, default 50%) above every base layer:
+  // provinces below the county zoom (changeable in Settings,
+  // default 8), counties from that zoom on — the zoom where the
+  // scale bar reads 50 km. Province borders are drawn as black
+  // lines at EVERY zoom; county names are labelled from the
+  // county zoom. Coastal provinces/counties are clipped to the
+  // OSM coastline (v0.8.4), so their seaward border IS the coast.
+  map.createPane('boundaries');
+  map.getPane('boundaries').style.zIndex = 450;
+  map.createPane('boundaries-border');
+  map.getPane('boundaries-border').style.zIndex = 460;
+
+  var BOUNDARY_COLORS = ['#e41a1c', '#377eb8', '#4daf4a', '#984ea3',
+    '#ff7f00', '#e6ab02', '#f781bf', '#66c2a5', '#fc8d62', '#8da0cb'];
+  function hashColor(key) {
+    var h = 0;
+    key = String(key || '');
+    for (var i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+    return BOUNDARY_COLORS[Math.abs(h) % BOUNDARY_COLORS.length];
+  }
+  var boundaryOpacity = 0.5;
+  function boundaryFill(feature) {
+    var p = feature.properties || {};
+    return {
+      fill: true,
+      fillColor: p.color || hashColor(p.name),
+      fillOpacity: boundaryOpacity,
+      color: '#ffffff',
+      weight: 1
+    };
+  }
+
+  var provLayer = null;
+  var provBorderLayer = null;
+  var provLabelLayer = null;
+  var countyLayer = null;
+  var countyLabelLayer = null;
+  var boundariesOn = false;
+  // Zoom where the overlay switches from provinces to counties
+  // (v0.8.4): changeable in Settings, default 8.
+  var countyZoom = 8;
+
+  // Centroid of a polygon's largest ring (shoelace), for the
+  // county name labels.
+  function ringCentroid(ring) {
+    var a = 0, cx = 0, cy = 0;
+    for (var i = 0; i < ring.length - 1; i++) {
+      var x1 = ring[i][0], y1 = ring[i][1];
+      var x2 = ring[i + 1][0], y2 = ring[i + 1][1];
+      var c = x1 * y2 - x2 * y1;
+      a += c; cx += (x1 + x2) * c; cy += (y1 + y2) * c;
+    }
+    if (Math.abs(a) < 1e-12) {
+      var sx = 0, sy = 0;
+      for (var j = 0; j < ring.length; j++) { sx += ring[j][0]; sy += ring[j][1]; }
+      return [sx / ring.length, sy / ring.length];
+    }
+    a *= 0.5;
+    return [cx / (6 * a), cy / (6 * a)];
+  }
+  function featureCentroid(geom) {
+    if (geom.type === 'Polygon') return ringCentroid(geom.coordinates[0]);
+    var best = null, bestn = -1;
+    for (var k = 0; k < geom.coordinates.length; k++) {
+      var ring = geom.coordinates[k][0];
+      if (ring.length > bestn) { bestn = ring.length; best = ring; }
+    }
+    return ringCentroid(best);
+  }
+
+
+  // Boundaries load LAZILY (v1.7.8): the old code fetched both
+  // GeoJSON files 100 ms after startup - megabytes of synchronous
+  // Base64 IPC while Leaflet was loading its first tiles - even
+  // though the overlay starts off. Now they load on the first
+  // toggle-on, served by TileServer as plain JSON.
+  var boundariesLoaded = false;
+  function loadBoundaries() {
+    if (boundariesLoaded) { updateBoundaryZoom(); return; }
+    boundariesLoaded = true; // one attempt; a failed fetch leaves the overlay off
+    fetch('https://tiles.local/assets/provinces.geojson')
+      .then(function (r) { return r.text(); })
+      .then(function (provText) {
+        return fetch('https://tiles.local/assets/counties.geojson')
+          .then(function (r) { return r.text(); })
+          .then(function (countyText) { buildBoundaries(provText, countyText); });
+      }).catch(function () { /* overlay stays off */ });
+  }
+  function buildBoundaries(provText, countyText) {
+    try {
+      if (provText) {
+        var prov = JSON.parse(provText);
+        provLayer = L.geoJSON(prov,
+          { pane: 'boundaries', style: boundaryFill, interactive: false });
+        // Province borders: black lines at EVERY zoom (v0.4.16),
+        // in their own pane above the fills.
+        provBorderLayer = L.geoJSON(prov,
+          { pane: 'boundaries-border', interactive: false,
+            style: { fill: false, color: '#000000', weight: 2 } });
+        // Province name labels (Persian when known, else English),
+        // at each province's centroid. One feature per name only:
+        // Mazandaran has a second small detached polygon whose
+        // label would duplicate the main one.
+        provLabelLayer = L.layerGroup();
+        var provByName = {};
+        for (var pi = 0; pi < prov.features.length; pi++) {
+          var pft = prov.features[pi];
+          var pnm = (pft.properties && (pft.properties.name_fa || pft.properties.name)) || '';
+          if (!pnm) continue;
+          var pts = 0;
+          var polys = pft.geometry.type === 'Polygon'
+            ? [pft.geometry.coordinates] : pft.geometry.coordinates;
+          for (var pk = 0; pk < polys.length; pk++) pts += polys[pk][0].length;
+          if (!provByName[pnm] || pts > provByName[pnm].pts) {
+            provByName[pnm] = { ft: pft, pts: pts };
+          }
+        }
+        for (var pname in provByName) {
+          var pc = featureCentroid(provByName[pname].ft.geometry);
+          var picon = L.divIcon({
+            className: 'map-label lbl-province',
+            html: '<span class="lbl-rot">' + escapeHtml(pname) + '</span>',
+            iconSize: null,
+            iconAnchor: [0, 0]
+          });
+          provLabelLayer.addLayer(L.marker([pc[1], pc[0]],
+            { icon: picon, interactive: false, keyboard: false }));
+        }
+      }
+      if (countyText) {
+        var county = JSON.parse(countyText);
+        countyLayer = L.geoJSON(county,
+          { pane: 'boundaries', style: boundaryFill, interactive: false });
+        // County name labels (Persian when known, else English),
+        // at each county's centroid.
+        countyLabelLayer = L.layerGroup();
+        for (var i = 0; i < county.features.length; i++) {
+          var ft = county.features[i];
+          var nm = (ft.properties && (ft.properties.name_fa || ft.properties.name)) || '';
+          if (!nm) continue;
+          var c = featureCentroid(ft.geometry);
+          var icon = L.divIcon({
+            className: 'map-label lbl-county',
+            html: '<span class="lbl-rot">' + escapeHtml(nm) + '</span>',
+            iconSize: null,
+            iconAnchor: [0, 0]
+          });
+          countyLabelLayer.addLayer(L.marker([c[1], c[0]],
+            { icon: icon, interactive: false, keyboard: false }));
+        }
+      }
+      updateBoundaryZoom();
+    } catch (e) { /* overlay stays off */ }
+  }
+
+  function updateBoundaryZoom() {
+    if (!boundariesOn) {
+      if (provLayer) map.removeLayer(provLayer);
+      if (provBorderLayer) map.removeLayer(provBorderLayer);
+      if (provLabelLayer) map.removeLayer(provLabelLayer);
+      if (countyLayer) map.removeLayer(countyLayer);
+      if (countyLabelLayer) map.removeLayer(countyLabelLayer);
+      return;
+    }
+    if (map.getZoom() < countyZoom) {
+      if (provLayer) provLayer.addTo(map);
+      if (provLabelLayer) provLabelLayer.addTo(map);
+      if (countyLayer) map.removeLayer(countyLayer);
+      if (countyLabelLayer) map.removeLayer(countyLabelLayer);
+    } else {
+      if (countyLayer) countyLayer.addTo(map);
+      if (countyLabelLayer) countyLabelLayer.addTo(map);
+      if (provLayer) map.removeLayer(provLayer);
+      if (provLabelLayer) map.removeLayer(provLabelLayer);
+    }
+    if (provBorderLayer) provBorderLayer.addTo(map);
+  }
+
+
+  function setBoundariesVisible(on) {
+    boundariesOn = !!on;
+    if (boundariesOn && !boundariesLoaded) loadBoundaries();
+    updateBoundaryZoom();
+    if (typeof refreshLayersPanel === 'function') refreshLayersPanel();
+  }
+
+  map.on('zoomend', updateBoundaryZoom);
+
+  // ---- Vector-text labels (true vector, crisp at any zoom) ----
+  // The offline vector layer above cannot render text: its renderer
+  // draws point icons only from an image URL, and the street/water
+  // name layers are linestrings, which an `icon` style turns into a
+  // blue line. So names are drawn here, as regular Leaflet markers
+  // whose content is plain HTML text — the browser renders that as
+  // vector text, so it never pixelates on zoom.
+  // The label data is read from the same PMTiles file: for the tiles
+  // currently in view we decode the MVT protobuf (pbf.js + the
+  // minimal decoder below) and place one marker per named feature.
+  // Only the visible tiles at the current zoom are read — never the
+  // whole map at once.
+  function __zz(n) { return (n >> 1) ^ (-(n & 1)); }
+  function __decodeGeom(geom, extent) {
+    // Raw tile y is top-down per the MVT spec — no flip. (Verified:
+    // the Kerman place point decodes to 30.285, 57.065, matching the
+    // real city; flipping it gives 30.17, which is wrong.)
+    var coords = [], x = 0, y = 0, i = 0;
+    while (i < geom.length) {
+      var cmd = geom[i++], id = cmd & 0x7, count = cmd >> 3;
+      if (id === 1 || id === 2) {
+        for (var j = 0; j < count; j++) {
+          x += __zz(geom[i++]); y += __zz(geom[i++]);
+          coords.push([x, y]);
+        }
+      }
+    }
+    return coords;
+  }
+  function __readValue(tag, v, pbf) {
+    if (tag === 1) v.v = pbf.readString();
+    else if (tag === 2) v.v = pbf.readFloat();
+    else if (tag === 3) v.v = pbf.readDouble();
+    else if (tag === 4) v.v = pbf.readVarint();
+    else if (tag === 5) v.v = pbf.readVarint();
+    else if (tag === 6) v.v = pbf.readSVarint();
+    else if (tag === 7) v.v = pbf.readBoolean();
+  }
+  function __readFeature(tag, feat, pbf) {
+    // This planetiler file stores id in field 1 and GeomType in
+    // field 3 (swapped vs the MVT spec) — verified against the
+    // reference decoder.
+    if (tag === 1) feat.id = pbf.readVarint();
+    else if (tag === 2) feat.tags = pbf.readPackedVarint();
+    else if (tag === 3) feat.type = pbf.readVarint();
+    else if (tag === 4) feat.geom = pbf.readPackedVarint();
+  }
+  // Allow-list for the current decodeMVT call (null = all layers).
+  var __decodeAllow = null;
+  function __readLayer(tag, layer, pbf) {
+    if (tag === 15) layer.version = pbf.readVarint();
+    else if (tag === 1) layer.name = pbf.readString();
+    else if (tag === 5) layer.extent = pbf.readVarint();
+    else if (tag === 3) layer.keys.push(pbf.readString());
+    else if (tag === 4) { var v = {}; pbf.readFields(__readValue, v, pbf.readVarint() + pbf.pos); layer.values.push(v.v); }
+    else if (tag === 2) {
+      if (__decodeAllow && layer.name && !__decodeAllow[layer.name]) {
+        // Layer not wanted by this caller: do not decode its
+        // features. pos is left untouched, so readFields()
+        // skips the field bytes for us. This is where thousands
+        // of building polygons used to be decoded just to be
+        // thrown away by extractLabels().
+      } else {
+        var feat = { type: 0, tags: [], geom: [], id: 0 };
+        pbf.readFields(__readFeature, feat, pbf.readVarint() + pbf.pos);
+        feat.coords = __decodeGeom(feat.geom, layer.extent);
+        layer.features.push(feat);
+      }
+    }
+  }
+  function __readTile(tag, layers, pbf) {
+    if (tag === 3) {
+      var layer = { name: '', extent: 4096, keys: [], values: [], features: [] };
+      pbf.readFields(__readLayer, layer, pbf.readVarint() + pbf.pos);
+      // Features come before keys/values in the byte stream, so
+      // resolve properties only now that the layer is fully read.
+      for (var fi = 0; fi < layer.features.length; fi++) {
+        var feat = layer.features[fi];
+        var props = {};
+        for (var i = 0; i < feat.tags.length; i += 2) {
+          var k = layer.keys[feat.tags[i]];
+          if (k !== undefined) props[k] = layer.values[feat.tags[i + 1]];
+        }
+        feat.properties = props;
+      }
+      if (layer.features.length) layers[layer.name] = layer;
+    }
+  }
+  // Layers extractLabels() actually reads. decodeMVT(buf) with no
+  // allow-list still decodes everything (street.js callers).
+  var LABEL_LAYERS = { place: 1, transportation_name: 1, poi: 1 };
+  function decodeMVT(buf, allow) {
+    var pbf = new Pbf(buf);
+    var layers = {};
+    __decodeAllow = allow || null;
+    try { pbf.readFields(__readTile, layers, pbf.length); }
+    finally { __decodeAllow = null; }
+    return layers;
+  }
+  function tilePixelToLatLng(z, x, y, px, py, extent) {
+    var n = Math.pow(2, z);
+    var lon = (x + px / extent) / n * 360 - 180;
+    var latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + py / extent) / n)));
+    return [latRad * 180 / Math.PI, lon];
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  var labelGroup = L.layerGroup().addTo(map);
+  var __labelCache = {};   // "z/x/y" -> {labels:[...]} once decoded
+  var __labelCacheKeys = []; // insertion order, for FIFO eviction
+  var lastLabelBoundsKey = ''; // visible tile bounds of the last refresh
+  // Evict oldest cached tiles above 40 entries (v1.7.8): the old
+  // cache grew without bound on a long drive until the WebView
+  // ran out of memory on 2 GB RAM. Tiles still on screen are kept.
+  function labelCacheEvict() {
+    while (__labelCacheKeys.length > 40) {
+      var old = __labelCacheKeys[0];
+      if (__labelMarkers[old]) break; // still on screen: keep it
+      __labelCacheKeys.shift();
+      delete __labelCache[old];
+    }
+  }
+  var __labelMarkers = {}; // "z/x/y" -> [marker, ...] currently shown
+  var __labelTimer = null;
+
+  function extractLabels(layers, z, tx, ty) {
+    var out = [];
+    // Label rules — zoom tiers (v1.7.6, user order 2026-11-19:
+    // each zoom shows only the names useful at that zoom, so the
+    // map stays smooth). Only road names, fuel stations and
+    // city/town/village names are labelled at all (v1.7.4/v1.7.5);
+    // water, peaks, airports and every other POI stay hidden.
+    //  - z6-8:  cities only (+ motorway/trunk/primary LINES from
+    //    the base layer, still unnamed this far out)
+    //  - z9-10: + towns
+    //  - z11:   + motorway/trunk/primary road names
+    //  - z12:   + secondary road names
+    //  - z13:   + tertiary road names
+    //  - z14:   + fuel stations (petrol + CNG — poi class 'fuel',
+    //    verified in Kerman z16: 91 fuel features incl. CNG ones)
+    //  - z15:   + minor streets, villages
+    //  - z16:   + paths
+    // Squares (میدان) and named junctions (چهارراه/سه‌راه) live in
+    // transportation_name (verified in a Kerman z16 scan), so they
+    // show with their road tier. Neighbourhoods/suburbs stay
+    // hidden — 393 neighbourhood names in Kerman alone.
+    // Without the late minor-street tier, every street name appeared
+    // at once at z12 and the phone lagged.
+    var defs = [
+      { layer: 'place', cls: 'place', min: 6, pri: 0 },
+      { layer: 'transportation_name', cls: 'street', min: 11, pri: 4 },
+      { layer: 'poi', cls: 'poi', min: 14, pri: 4 }
+    ];
+    for (var d = 0; d < defs.length; d++) {
+      var def = defs[d];
+      var L2 = layers[def.layer];
+      if (!L2) continue;
+      if (z < def.min) continue;
+      for (var i = 0; i < L2.features.length; i++) {
+        var ft = L2.features[i];
+        var p = ft.properties || {};
+        var n = faName(p);
+        if (!n) continue;
+        var pri = def.pri;
+        // Place names (v1.7.5): only city, town and village show —
+        // every other place class is skipped.
+        if (def.layer === 'place') {
+          var c = p.class;
+          if (c === 'city') { if (z < 6) continue; pri = 0; }
+          else if (c === 'town') { if (z < 9) continue; pri = 1; }
+          else if (c === 'village') { if (z < 15) continue; pri = 2; }
+          else continue;
+        }
+        // Road tiers (v1.7.6 zoom tiers): each zoom labels only the
+        // roads useful at that zoom — highways from z11, secondary
+        // z12, tertiary z13, minor streets z15, paths z16.
+        if (def.layer === 'transportation_name') {
+          var rc = p.class;
+          if (rc === 'motorway' || rc === 'trunk' || rc === 'primary') {
+            if (z < 11) continue;
+            pri = 4;
+          } else if (rc === 'secondary') {
+            if (z < 12) continue;
+            pri = 4;
+          } else if (rc === 'tertiary') {
+            if (z < 13) continue;
+            pri = 5;
+          } else if (rc === 'minor' || rc === 'service' || rc === 'track') {
+            if (z < 15) continue;
+            pri = 6;
+          } else if (rc === 'path' || rc === 'pedestrian' || rc === 'footway' || rc === 'cycleway') {
+            if (z < 16) continue;
+            pri = 7;
+          } else {
+            if (z < 15) continue;
+            pri = 6;
+          }
+        }
+        // Fuel only (v1.7.4): petrol + CNG stations are poi class
+        // 'fuel' — every other POI is skipped.
+        if (def.layer === 'poi') {
+          if (p.class !== 'fuel') continue;
+          pri = 4;
+        }
+        if (!ft.coords || !ft.coords.length) continue;
+        var ext = L2.extent || 4096;
+        // Anchors for this feature. A point gets one anchor; a
+        // street/river line gets one anchor per stretch along its
+        // length — OSM repeats a street name along the street with
+        // a gap (user request 2026-11-06), so a long boulevard
+        // shows its name again further along instead of once.
+        // The repeat spacing itself is enforced on screen by
+        // nameTooClose (MIN_NAME_GAP); here the anchors are
+        // placed densely (every ANCHOR_STEP tile px) and the
+        // screen-space filter keeps one per gap.
+        var anchors = [];
+        var isLineLabel = (ft.type === 2 && def.layer === 'transportation_name');
+        if (!isLineLabel) {
+          var mid0 = ft.coords[Math.floor(ft.coords.length / 2)];
+          anchors.push({ x: mid0[0], y: mid0[1], angle: 0, lineLen: 0 });
+        } else {
+          // Split the coords into runs at MultiLineString jumps
+          // (a segment longer than one tile edge is a jump between
+          // parts, not real road — never interpolate across it).
+          var runs = [[]];
+          for (var ci = 0; ci < ft.coords.length; ci++) {
+            if (ci > 0) {
+              var dxj = ft.coords[ci][0] - ft.coords[ci - 1][0];
+              var dyj = ft.coords[ci][1] - ft.coords[ci - 1][1];
+              if (Math.sqrt(dxj * dxj + dyj * dyj) > 4096) runs.push([]);
+            }
+            runs[runs.length - 1].push(ft.coords[ci]);
+          }
+          var ANCHOR_STEP = 1700; // tile px between repeat anchors
+          // (1700 tile px = 425 screen px at two zooms past the
+          // tile zoom, just over MIN_NAME_GAP, so the repeat is
+          // never blocked by floating-point rounding; at closer
+          // zooms the gap filter thins the anchors out.)
+          for (var ri = 0; ri < runs.length; ri++) {
+            var run = runs[ri];
+            if (run.length < 2) continue;
+            var segLen = [], runLen = 0;
+            for (var si = 1; si < run.length; si++) {
+              var dxs = run[si][0] - run[si - 1][0];
+              var dys = run[si][1] - run[si - 1][1];
+              var sl = Math.sqrt(dxs * dxs + dys * dys);
+              segLen.push(sl); runLen += sl;
+            }
+            // Point at distance d along the run (interpolated).
+            var pointAt = function (d) {
+              if (d <= 0) return run[0];
+              var acc = 0;
+              for (var pi = 0; pi < segLen.length; pi++) {
+                if (acc + segLen[pi] >= d) {
+                  var f = segLen[pi] > 0 ? (d - acc) / segLen[pi] : 0;
+                  return [run[pi][0] + (run[pi + 1][0] - run[pi][0]) * f,
+                          run[pi][1] + (run[pi + 1][1] - run[pi][1]) * f];
+                }
+                acc += segLen[pi];
+              }
+              return run[run.length - 1];
+            };
+
+            if (runLen <= 0) continue;
+            var dists = [];
+            if (runLen < ANCHOR_STEP) dists.push(runLen / 2);
+            else { for (var d0 = ANCHOR_STEP / 2; d0 < runLen; d0 += ANCHOR_STEP) dists.push(d0); }
+            for (var di = 0; di < dists.length; di++) {
+              var ad = dists[di], acc = 0, sidx = 0;
+              while (sidx < segLen.length - 1 && acc + segLen[sidx] < ad) { acc += segLen[sidx]; sidx++; }
+              var frac = segLen[sidx] > 0 ? (ad - acc) / segLen[sidx] : 0;
+              var ax = run[sidx][0] + (run[sidx + 1][0] - run[sidx][0]) * frac;
+              var ay = run[sidx][1] + (run[sidx + 1][1] - run[sidx][1]) * frac;
+              // The name is sized to fit inside this run of the
+              // street (user request 2026-11-06): lineLen is the
+              // run's whole length in the tile, so a name longer
+              // than the visible stretch shrinks or is skipped
+              // instead of overflowing the street. (An earlier
+              // version used only the straight part around the
+              // anchor — too strict: it hid major boulevards at
+              // z14, because a gently curving boulevard has no
+              // long straight piece even though the name sits
+              // fine along it, as in OSM.)
+              // Angle from the road's direction AROUND the anchor,
+              // not from one short segment: a 3 m OSM kink at the
+              // anchor used to twist the whole label ~30 deg off
+              // the road. Measure between points +/-400 tile px
+              // along the run (clamped to the run ends). Tile px
+              // are Web Mercator (x east, y south = screen
+              // right/down), so atan2 gives the screen angle
+              // directly, normalised to [-90, 90] so the text is
+              // never upside down.
+              var p0 = pointAt(Math.max(0, ad - 400));
+              var p1 = pointAt(Math.min(runLen, ad + 400));
+              var chord = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI;
+              if (chord > 90) chord -= 180; else if (chord < -90) chord += 180;
+              anchors.push({ x: ax, y: ay, angle: Math.round(chord), lineLen: runLen });
+            }
+          }
+        }
+        for (var ai = 0; ai < anchors.length; ai++) {
+          var an = anchors[ai];
+          // Skip anchors outside this tile — the same feature is
+          // also present in its own tile, and labelling it here
+          // would duplicate the name.
+          if (an.x < 0 || an.x > ext || an.y < 0 || an.y > ext) continue;
+          var ll = tilePixelToLatLng(z, tx, ty, an.x, an.y, ext);
+          out.push({ lat: ll[0], lon: ll[1], name: n, cls: def.cls, pri: pri, angle: an.angle, sub: (p.class || ''), lineLen: an.lineLen, tz: z });
+        }
+      }
+    }
+    // Most important first, then cap per tile so one dense tile
+    // cannot flood the map — the cap drops the least important
+    // names (small streets) first. The cap is 80: a long street
+    // contributes several repeat anchors, so 80 still covers the
+    // roads of one tile; the on-screen ceiling (120) is the real
+    // guard against lag (v1.7.6: lowered from 100/180 — 180 DOM
+    // markers at once was visibly heavy on the head unit).
+    out.sort(function (a, b) { return a.pri - b.pri; });
+    if (out.length > 80) out.length = 80;
+    return out;
+  }
+
+  // Hard ceiling on markers on screen at once — the other guard
+  // against lag when many tiles are in view.
+  var MAX_LABELS_ON_SCREEN = 120;
+  // Text size follows OSM Bright's zoom stops, so a name grows as
+  // you zoom in — exactly like the online OSM map — instead of
+  // staying one fixed size. (OSM Bright text-size stops:
+  // city [[7,14],[11,24]], town [[10,14],[15,24]], village
+  // [[10,12],[15,22]], suburb/other [[12,10],[15,14]], road names
+  // [[13,12],[14,13]], water 14, POI/airport 12.) Linear
+  // interpolation between stops; clamped outside the range.
+  function interpStops(stops, z) {
+    if (z <= stops[0][0]) return stops[0][1];
+    for (var i = 1; i < stops.length; i++) {
+      if (z <= stops[i][0]) {
+        var z0 = stops[i - 1][0], s0 = stops[i - 1][1];
+        var z1 = stops[i][0], s1 = stops[i][1];
+        return s0 + (s1 - s0) * (z - z0) / (z1 - z0);
+      }
+    }
+    return stops[stops.length - 1][1];
+  }
+  function labelFontSize(lb, z) {
+    if (lb.cls === 'place') {
+      if (lb.sub === 'city') return interpStops([[7, 14], [11, 24]], z);
+      if (lb.sub === 'town') return interpStops([[10, 14], [15, 24]], z);
+      if (lb.sub === 'village') return interpStops([[10, 12], [15, 22]], z);
+      return interpStops([[12, 10], [15, 14]], z);
+    }
+    if (lb.cls === 'street') return interpStops([[13, 12], [14, 13]], z);
+    if (lb.cls === 'water') return 14;
+    if (lb.cls === 'peak') return 11;
+    return 12;
+  }
+
+  // Shared canvas for measuring label text width, so a street
+  // name can be sized to fit inside its street. Same font as
+  // the .map-label span (Tahoma).
+  var __measureCtx = document.createElement('canvas').getContext('2d');
+  function measureTextWidth(text, px) {
+    __measureCtx.font = px + 'px Tahoma, sans-serif';
+    return __measureCtx.measureText(text).width;
+  }
+
+  // Names already shown on screen, by name. OSM repeats a street
+  // name along the street with a gap (user request 2026-11-06),
+  // so repeats ARE wanted — but only this far apart on screen
+  // (px). Two labels with the same name closer than this are
+  // duplicates (same street split across tiles, or two repeat
+  // anchors too close) and the second one is skipped.
+  var MIN_NAME_GAP = 400;
+  var __shownNames = {}; // name -> [{lat, lon}, ...]
+  function nameTooClose(name, lat, lon) {
+    var arr = __shownNames[name];
+    if (!arr) return false;
+    var pt = map.latLngToContainerPoint([lat, lon]);
+    for (var i = 0; i < arr.length; i++) {
+      var q = map.latLngToContainerPoint([arr[i].lat, arr[i].lon]);
+      var dx = pt.x - q.x, dy = pt.y - q.y;
+      if (dx * dx + dy * dy < MIN_NAME_GAP * MIN_NAME_GAP) return true;
+    }
+    return false;
+  }
+  // ---- No-overlap collision (user requirement 2026-11-06:
+  // street and place names must NEVER overlap) ----
+  // A label is a rotated rectangle on screen: the text span is
+  // centred on its anchor and rotated by the street angle, so its
+  // box is {centre, half-width, half-height, cos, sin}. Two
+  // labels collide exactly when their rectangles intersect —
+  // tested with the separating axis theorem (SAT), which is exact
+  // for rotated rectangles. A plain axis-aligned box would be far
+  // too strict for diagonal streets (a 45° label's bounding box
+  // is a big square, so crossing streets would block each other
+  // even when their thin text bands never touch).
+  var __shownBoxes = []; // {rect, pri, marker} currently on screen
+  function makeLabelRect(cx, cy, w, h, angleDeg) {
+    var a = angleDeg * Math.PI / 180;
+    return { x: cx, y: cy, hw: w / 2, hh: h / 2, cos: Math.cos(a), sin: Math.sin(a) };
+  }
+  function rectsCollide(a, b) {
+    // Test the 4 axes (both rects' local x and y). If any axis
+    // separates the two projections, the rects do not collide.
+    var axes = [
+      [a.cos, a.sin], [-a.sin, a.cos],
+      [b.cos, b.sin], [-b.sin, b.cos]
+    ];
+    for (var i = 0; i < axes.length; i++) {
+      var ax = axes[i][0], ay = axes[i][1];
+      var ca = a.x * ax + a.y * ay;
+      var cb = b.x * ax + b.y * ay;
+      var ra = a.hw * Math.abs(a.cos * ax + a.sin * ay)
+        + a.hh * Math.abs(-a.sin * ax + a.cos * ay);
+      var rb = b.hw * Math.abs(b.cos * ax + b.sin * ay)
+        + b.hh * Math.abs(-b.sin * ax + b.cos * ay);
+      if (Math.abs(ca - cb) > ra + rb) return false;
+    }
+    return true;
+  }
+  // Try to place a label rect with priority pri (lower = more
+  // important: city 0, town 1, places 2, water/peak/airport 3,
+  // POI 3-6, streets 4-7) among the rects already shown. Returns
+  // null when the label must be skipped, or the list of shown
+  // entries it displaces (all less important than the new label)
+  // when it can be placed. A label never displaces an equally or
+  // more important one, so a city name always wins over a street
+  // name it overlaps, and a street name never hides a place name.
+  function placeLabel(rect, pri, shown) {
+    var displace = [];
+    for (var i = 0; i < shown.length; i++) {
+      if (rectsCollide(rect, shown[i].rect)) {
+        if (shown[i].pri <= pri) return null;
+        displace.push(shown[i]);
+      }
+    }
+    return displace;
+  }
+  // Forget one label's entry in the name registry (v1.7.7:
+  // this function was MISSING — removeLabelMarker called it
+  // and threw ReferenceError, aborting addLabelMarkers /
+  // refreshLabels mid-loop whenever a label was displaced or
+  // a tile left the view, leaving stale markers and boxes
+  // behind. Found by the Gemini code review 2026-11-21 and
+  // verified by grep: the call was the only occurrence).
+  function forgetShownName(m) {
+    var arr = __shownNames[m._lname];
+    if (!arr) return;
+    for (var i = arr.length - 1; i >= 0; i--) {
+      if (arr[i].lat === m._llat && arr[i].lon === m._llon) arr.splice(i, 1);
+    }
+    if (!arr.length) delete __shownNames[m._lname];
+  }
+  // Remove one label marker completely: from the map, from the
+  // name registry, from its screen box, and from its tile's list.
+  function removeLabelMarker(m) {
+    labelGroup.removeLayer(m);
+    forgetShownName(m);
+    if (m._box) {
+      var bi = __shownBoxes.indexOf(m._box);
+      if (bi !== -1) __shownBoxes.splice(bi, 1);
+    }
+    var arr = __labelMarkers[m._tkey];
+    if (arr) {
+      var i = arr.indexOf(m);
+      if (i !== -1) arr.splice(i, 1);
+    }
+  }
+
+  // Clear every label marker and forget every shown name, so a
+  // name suppressed earlier (same name close by) can show again
+  // after panning or zooming. Without resetting __shownNames
+  // here, stale entries would keep blocking names that are no
+  // longer on screen at all.
+  function clearAllLabels() {
+    lastLabelBoundsKey = '';
+    labelGroup.clearLayers();
+    __labelMarkers = {};
+    __shownNames = {};
+    __shownBoxes = [];
+  }
+
+  // On-screen rotation of a label for the current map heading
+  // (v1.7.8): a street label sits ALONG its road on screen - the
+  // map is rotated by -rot, so a label at +ang ends up at
+  // ang - rot; when that is upside-down it flips 180 deg and stays
+  // parallel, right-side-up. Point labels stay upright (rot).
+  // Shared by addLabelMarkers and applyHeading.
+  function labelLocalRot(isStreet, ang, rot) {
+    if (!isStreet) return rot;
+    var screenAng = ((ang - rot + 540) % 360) - 180;
+    return (screenAng > 90 || screenAng < -90) ? (ang + 180) : ang;
+  }
+
+  function addLabelMarkers(key, labels) {
+    var ms = [];
+    var z = map.getZoom();
+    for (var i = 0; i < labels.length; i++) {
+      if (labelGroup.getLayers().length >= MAX_LABELS_ON_SCREEN) break;
+      var lb = labels[i];
+      // The span keeps its centring translate and adds the line
+      // angle, so a street name sits along the street (rotated)
+      // instead of lying flat across it. Point labels have angle 0.
+      // Font size comes from OSM Bright's zoom stops (see above).
+      // v1.7.7: ONE span, not two — the angle lives on the span
+      // itself (data-ang / data-street) so applyHeading() can
+      // recompute the on-screen angle as the heading changes,
+      // rotating about the label's own centre so the text stays
+      // pinned to its road point.
+      var fs = Math.round(labelFontSize(lb, z));
+      // Fit the name inside the street/alley: the text must not be
+      // longer than the line's on-screen length. A tile is 256 CSS
+      // px at its native zoom and the tile extent is 4096, so 1
+      // tile px = 1/16 CSS px, scaled by 2^(display zoom - tile
+      // zoom). Shrink the font so the name fits; skip the label if
+      // it cannot fit even at the smallest readable size (9px).
+      if (lb.lineLen > 0 && (lb.cls === 'street' || lb.cls === 'water')) {
+        var screenLen = (lb.lineLen / 16) * Math.pow(2, z - lb.tz);
+        var tw = measureTextWidth(lb.name, fs);
+        if (tw > screenLen) {
+          fs = Math.max(9, Math.floor(fs * screenLen / tw));
+          tw = measureTextWidth(lb.name, fs);
+          if (tw > screenLen) continue;
+        }
+      }
+      // Same name twice only with a gap (MIN_NAME_GAP): this is
+      // what makes a long street repeat its name along its
+      // length like OSM, instead of showing it once — or, without
+      // the gap, showing it at every repeat anchor.
+      if (nameTooClose(lb.name, lb.lat, lb.lon)) continue;
+      // No overlap, ever (user requirement 2026-11-06): the label
+      // is a rotated rectangle on screen (text width × line
+      // height, rotated by the street angle, plus a 2px margin).
+      // If it collides with a label that matters as much or more,
+      // this one is skipped; if it only collides with less
+      // important labels, those are removed and this one is shown.
+      var cpt = map.latLngToContainerPoint([lb.lat, lb.lon]);
+      var rect = makeLabelRect(cpt.x, cpt.y,
+        measureTextWidth(lb.name, fs) + 4,
+        Math.ceil(fs * 1.25) + 4, lb.angle || 0);
+      var displaced = placeLabel(rect, lb.pri, __shownBoxes);
+      if (displaced === null) continue;
+      for (var di2 = 0; di2 < displaced.length; di2++) {
+        removeLabelMarker(displaced[di2].marker);
+        // The displaced marker may have been added earlier in
+        // THIS call, so it sits in the local list (not yet stored
+        // under its tile key) — drop it there too.
+        var li = ms.indexOf(displaced[di2].marker);
+        if (li !== -1) ms.splice(li, 1);
+      }
+      var isStreet = (lb.cls === 'street');
+      var icon = L.divIcon({
+        className: 'map-label lbl-' + lb.cls,
+        html: '<span class="lbl-rot" data-ang="' + (lb.angle || 0) + '" data-street="' + (isStreet ? '1' : '0') + '" style="transform: translate(-50%,-50%) rotate(' + labelLocalRot(isStreet, lb.angle || 0, (liveMode === 'driving') ? headingDeg : 0) + 'deg); font-size: ' + fs + 'px;">' + escapeHtml(lb.name) + '</span>',
+        iconSize: null,
+        iconAnchor: [0, 0]
+      });
+      var m = L.marker([lb.lat, lb.lon], { icon: icon, interactive: false, keyboard: false });
+      m._lname = lb.name; m._llat = lb.lat; m._llon = lb.lon; m._tkey = key;
+      labelGroup.addLayer(m);
+      ms.push(m);
+      var entry = { rect: rect, pri: lb.pri, marker: m };
+      m._box = entry;
+      __shownBoxes.push(entry);
+      (__shownNames[lb.name] = __shownNames[lb.name] || []).push({ lat: lb.lat, lon: lb.lon });
+    }
+    __labelMarkers[key] = ms;
+  }
+
+  function refreshLabels() {
+    if (currentBase !== 'vector') { clearAllLabels(); return; }
+    var z = map.getZoom();
+    if (z < 6) { clearAllLabels(); return; }
+    // The offline map file only goes to OFFLINE_MAX_ZOOM (14 for
+    // the Iran overview, 16 for a province map). Closer than that
+    // there are no deeper tiles in the file, so asking for them
+    // returned nothing and every label vanished. Use the deepest
+    // available tiles instead — label positions are geographic,
+    // so they still land in the right place at any closer zoom.
+    var tz = Math.min(z, OFFLINE_MAX_ZOOM);
+    var b = map.getBounds();
+    var n = Math.pow(2, tz);
+    function lonToX(lon) { return Math.floor((lon + 180) / 360 * n); }
+    function latToY(lat) {
+      var rad = lat * Math.PI / 180;
+      return Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n);
+    }
+    var x0 = Math.max(0, lonToX(b.getWest())), x1 = Math.min(n - 1, lonToX(b.getEast()));
+    var y0 = Math.max(0, latToY(b.getNorth())), y1 = Math.min(n - 1, latToY(b.getSouth()));
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 40) { clearAllLabels(); return; }
+    // Skip the whole refresh when the visible tile bounds did
+    // not change: setView inside the animation loop fires moveend
+    // every frame, and without this every frame re-fetched and
+    // re-decoded the visible tiles.
+    var boundsKey = tz + '/' + x0 + '-' + x1 + '/' + y0 + '-' + y1;
+    if (boundsKey === lastLabelBoundsKey) return;
+    lastLabelBoundsKey = boundsKey;
+    var wanted = {};
+    for (var tx = x0; tx <= x1; tx++) {
+      for (var ty = y0; ty <= y1; ty++) {
+        var key = tz + '/' + tx + '/' + ty;
+        wanted[key] = true;
+        if (!__labelMarkers[key] && __labelCache[key] && __labelCache[key].labels) {
+          addLabelMarkers(key, __labelCache[key].labels);
+        } else if (!__labelCache[key]) {
+          __labelCache[key] = { loading: true };
+          __labelCacheKeys.push(key);
+          (function (zz, xx, yy, kk) {
+            fetch('https://tiles.local/' + zz + '/' + xx + '/' + yy)
+              .then(function (r) { return r.arrayBuffer(); })
+              .then(function (buf) {
+                var labels = [];
+                try { labels = extractLabels(decodeMVT(new Uint8Array(buf), LABEL_LAYERS), zz, xx, yy); } catch (e) { labels = []; }
+                __labelCache[kk] = { labels: labels };
+                labelCacheEvict();
+                if (Math.min(map.getZoom(), OFFLINE_MAX_ZOOM) === zz && currentBase === 'vector' && !__labelMarkers[kk]) {
+                  addLabelMarkers(kk, labels);
+                }
+              }).catch(function () { __labelCache[kk] = { labels: [] }; labelCacheEvict(); });
+          })(tz, tx, ty, key);
+        }
+      }
+    }
+    // drop markers for tiles that left the view (and forget
+    // their names and screen boxes, so the same name can show
+    // again elsewhere). Copy the list first: removeLabelMarker
+    // splices the marker out of its tile's array, so iterating
+    // the live array would skip every second marker.
+    for (var k in __labelMarkers) {
+      if (!wanted[k]) {
+        var ms = __labelMarkers[k].slice();
+        for (var i = 0; i < ms.length; i++) { removeLabelMarker(ms[i]); }
+        delete __labelMarkers[k];
+      }
+    }
+  }
+  function scheduleLabelRefresh() {
+    if (__labelTimer) clearTimeout(__labelTimer);
+    __labelTimer = setTimeout(refreshLabels, 250);
+  }
+  map.on('moveend', scheduleLabelRefresh);
+  map.on('zoomend', function () { clearAllLabels(); scheduleLabelRefresh(); });
+
+  var currentBase = 'street';
+  var activeLayer = null;
+
+  function setBaseMap(kind) {
+    if (activeLayer) { map.removeLayer(activeLayer); activeLayer = null; }
+    if (kind === 'vector') {
+      activeLayer = vectorLayer;
+    } else if (kind === 'osm') {
+      activeLayer = osmLayer;
+    } else if (kind === 'satellite') {
+      activeLayer = esriSatLayer;
+    } else {
+      activeLayer = esriStreetLayer;
+    }
+    activeLayer.addTo(map);
+    currentBase = kind;
+    if (typeof refreshLayersPanel === 'function') refreshLayersPanel();
+    if (kind === 'vector') scheduleLabelRefresh();
+    else { clearAllLabels(); }
+  }
+
+
+
+  // ---- Live map (CarTracker): current position + driving mode ----
+  // The page polls the Android bridge for the newest fix
+  // (TrackingService.lastFix, in memory - no SQLite) every 250 ms.
+  // Driving mode: the street
+  // name (Persian, read from the vector tile under the fix) shows
+  // top-right in large type, the speed top-left, the map follows
+  // the car and the zoom follows the speed (Android.autoZoom). A
+  // manual zoom or pan pauses the auto behaviour for 8 seconds,
+  // then it resumes — so the user can look around without
+  // fighting the map.
+  var liveMode = 'driving'; // 'normal' | 'driving' — (v1.10.13) driving is the default
+  var liveMarker = null;
+  var liveHasFix = false;
+  var liveSpeedKmh = 0;
+  var liveLat = 0, liveLon = 0;
+  var manualUntil = 0;   // manual zoom pauses auto-zoom until then
+  var followUntil = 0;   // manual pan pauses auto-follow until then
+  var autoZooming = false;
+  var autoPanning = false;
+  var MANUAL_PAUSE_MS = 8000;
+  // Smooth dot (v1.7.0): the marker animates toward each new fix
+  // instead of jumping — 1 s fixes + interpolation = continuous
+  // motion in both modes.
+  var animLat = 0, animLon = 0, animTargetLat = 0, animTargetLon = 0;
+  var animRunning = false;
+  // Linear segment interpolation (v1.7.8): the old exponential
+  // ease (tau 0.22 s on a 1 s fix cadence) covered 63% of the
+  // distance in 220 ms then stalled until the next fix - a
+  // lurch-pause rhythm every second. Now each new fix starts a
+  // constant-velocity segment from the CURRENT smoothed position
+  // to the fix, lasting the measured fix interval (clamped
+  // 800-1500 ms), so the arrow arrives just as the next fix
+  // lands. Heading eases the same way, over the same segment.
+  var segStartLat = 0, segStartLon = 0, segStartMs = 0, segDurMs = 1000;
+  var segStartHeading = 0, segTargetHeading = 0;
+  var lastFixTimeMs = -1;
+  // Unified animation state (v1.7.7): one requestAnimationFrame
+  // loop drives the marker, the heading and the camera together
+  // (see stepLiveAnimation). lastCamLat/Lon is the camera anchor
+  // for the follow deadband; lastAutoZoomAt rate-limits zoom
+  // changes; lastLabelRot skips the label pass while the heading
+  // barely moves.
+  var lastAutoZoomAt = 0;
+  var lastLabelRot = null;
+  // Heading-up (v1.7.0, driving mode only): the map rotates so
+  // the direction of travel points up, like every navigation app
+  // — the car is seen from behind. The bearing comes from
+  // consecutive fixes (GPS reports no bearing at standstill).
+  var headingDeg = 0;
+  var prevFixLat = 0, prevFixLon = 0, hasPrevFix = false;
+
+
+
+
+  // The two position icons: a blue dot in normal mode, a top-view
+  // car in driving mode.
+  var dotIcon = L.divIcon({ className: '', html: '<div class="user-dot"></div>',
+    iconSize: [18, 18], iconAnchor: [9, 9] });
+  // Sharp navigation dart, 52 px (v1.7.7): the old 36 px rounded
+  // capsule was too small to read at a glance on the head unit.
+  // Dark casing + white rim keep it readable on light roads,
+  // parks and buildings alike; no drop-shadow filter (a blur
+  // pass every time the arrow turns is expensive on the Mali GPU).
+  var CAR_SVG =
+    '<svg viewBox="0 0 52 52" width="52" height="52">' +
+      '<polygon points="26,3 45,46 26,37 7,46" fill="#0F172A" stroke="#0F172A" stroke-width="5" stroke-linejoin="round"/>' +
+      '<polygon points="26,4 44,45 26,36 8,45" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>' +
+      '<polygon points="26,6 42,43 26,35" fill="#1D4ED8"/>' +
+      '<polygon points="26,6 26,35 10,43" fill="#3B82F6"/>' +
+    '</svg>';
+  var carIcon = L.divIcon({ className: '', html: '<div class="car-arrow">' + CAR_SVG + '</div>',
+    iconSize: [52, 52], iconAnchor: [26, 26] });
+
+  // Bearing helpers — the same formulas as TrackMath.bearingDeg /
+  // lerpAngleDeg in the Java code.
+  function bearingDeg(lat1, lon1, lat2, lon2) {
+    var dLon = (lon2 - lon1) * Math.PI / 180;
+    var y = Math.sin(dLon) * Math.cos(lat2 * Math.PI / 180);
+    var x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180)
+      - Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos(dLon);
+    var b = Math.atan2(y, x) * 180 / Math.PI;
+    return (b + 360) % 360;
+  }
+  function lerpAngle(a, b, t) {
+    var d = ((b - a + 540) % 360) - 180;
+    return (a + d * t + 360) % 360;
+  }
+  function distMeters(lat1, lon1, lat2, lon2) {
+    var r = 6371008.8;
+    var dLat = (lat2 - lat1) * Math.PI / 180;
+    var dLon = (lon2 - lon1) * Math.PI / 180;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+      + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180)
+      * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * r * Math.asin(Math.sqrt(a));
+  }
+
+  // Apply the current heading: rotate the map, and counter-rotate
+  // the car icon, the map labels and the attribution so they stay
+  // upright. In normal mode everything is unrotated (north up).
+  // v1.7.7: FLAT heading-up map — the 45° perspective tilt is
+  // gone (Gemini review 2026-11-21: the tilt's 130% x 200% map
+  // forced 2.6x more tiles through the slow Base64 bridge and
+  // the 3D projection distorted the labels off their roads).
+  // The map now rotates in 2D only; #map.rot is the square
+  // circumscribed over the driving viewport, so no corner gaps
+  // appear at any heading.
+  function applyHeading() {
+    var rot = (liveMode === 'driving') ? headingDeg : 0;
+    var mapEl = document.getElementById('map');
+    mapEl.style.transform = rot ? 'rotate(' + (-rot) + 'deg)' : '';
+    var attr = document.querySelector('.leaflet-control-attribution');
+    if (attr) attr.style.transform = rot ? 'rotate(' + rot + 'deg)' : '';
+    var car = document.querySelector('.car-arrow');
+    if (car) car.style.transform = rot ? 'rotate(' + rot + 'deg)' : '';
+    // Labels (v1.7.7): a street label must sit ALONG its road on
+    // screen. The map is rotated by -rot, so a label rotated by
+    // +ang ends up at ang - rot on screen — parallel to the road.
+    // When that is upside-down (|ang - rot| > 90) the label flips
+    // 180° and stays parallel, right-side-up. Point labels
+    // (cities, POIs, boundaries) stay upright. Every label
+    // rotates about its own centre, so it stays pinned to its
+    // geographic point at any heading. The label pass runs only
+    // when the heading moved at least 1° — not every frame.
+    if (lastLabelRot === null
+        || Math.abs(((rot - lastLabelRot + 540) % 360) - 180) >= 1) {
+      lastLabelRot = rot;
+      var rots = document.querySelectorAll('.lbl-rot');
+      for (var i = 0; i < rots.length; i++) {
+        var el = rots[i];
+        var isStreet = el.getAttribute('data-street') === '1';
+        var ang = parseFloat(el.getAttribute('data-ang')) || 0;
+        var localRot = labelLocalRot(isStreet, ang, rot);
+        el.style.transform = 'translate(-50%, -50%) rotate(' + localRot + 'deg)';
+      }
+    }
+    var car = document.querySelector('.car-arrow');
+    if (car) car.style.transform = rot ? 'rotate(' + rot + 'deg)' : '';
+  }
+
+  function setMode(m) {
+    liveMode = m;
+    // (v1.10.13) a programmatic mode change must not wipe the
+    // slide transform mid-gesture — the swipe end handler owns
+    // clearing it. Outside a gesture the transform is empty
+    // anyway, so this only guards the drag/settle window.
+    if (!msSettling && !msSwiping) {
+      document.body.style.transform = '';
+      document.body.style.transition = '';
+    }
+    // The split layout is driven by a body class: driving mode
+    // shrinks the pager to the left 75% (the right 25% is the
+    // native DrivePanelView outside this page); normal mode
+    // shows the full map.
+    // (v1.10.12) the mode buttons and the top bar are gone —
+    // modes switch with a swipe, see the mode-swipe block below.
+    document.body.classList.toggle('driving', m === 'driving');
+    try { if (window.Android && Android.setDrivingMode) Android.setDrivingMode(m === 'driving'); } catch (e) { /* bridge not ready */ }
+    // (v1.10.2) the full music page only exists in driving mode:
+    // leaving it must bring the native mini-player back.
+    if (m !== 'driving') {
+      try { if (window.Android && Android.setMiniPlayerVisible) Android.setMiniPlayerVisible(true); } catch (e) { /* ignore */ }
+    }
+    // (v1.10.1) the map area moved: re-report its centre so the
+    // Hyper Island sits over the map.
+    if (typeof reportIslandFrac === 'function') reportIslandFrac();
+    if (m === 'driving') {
+      // (v1.8.0) always land on the map page of the pager.
+      if (typeof resetPager === 'function') resetPager();
+    }
+    var mapEl = document.getElementById('map');
+    if (m === 'driving') {
+      mapEl.classList.add('rot');
+      if (liveMarker) liveMarker.setIcon(carIcon);
+      manualUntil = 0; followUntil = 0;
+      if (liveHasFix) {
+        // Re-centre on the car at once, then let the animation
+        // loop take over the follow.
+        lastAutoZoomAt = 0;
+        if (!animRunning) { animRunning = true; requestAnimationFrame(stepLiveAnimation); }
+      }
+    } else {
+      mapEl.classList.remove('rot');
+      headingDeg = 0;
+      if (liveMarker) liveMarker.setIcon(dotIcon);
+    }
+    map.invalidateSize();
+    applyHeading();
+  }
+
+  // ---- Mode swipe (v1.10.12, directions flipped v1.10.13):
+  // normal <-> driving with a horizontal swipe — RIGHT swipe
+  // -> driving, LEFT swipe -> normal. The mode buttons and the
+  // white top bar are gone; setMode itself is untouched (the
+  // native tabs and Back still call it).
+  //
+  // A plain swipe on the map pans it, so the gesture only arms
+  // on surfaces that are not the map, and only on the edge the
+  // gesture can actually start from (a right swipe starts at
+  // the left edge, a left swipe at the right edge):
+  //   * the 28 px screen edges — the LEFT edge in normal mode
+  //     (right swipe -> driving); the RIGHT edge in driving
+  //     mode (left swipe -> normal), and only while the pager
+  //     is on the map page (on the music page the pager owns
+  //     horizontal swipes);
+  //   * (the native DrivePanelView, since v1.10.65, swallows
+  //     touches on the right 25% itself and exits driving
+  //     with its own left swipe — no JS arm here.)
+  // Touches starting on a button/input, on the layers panel,
+  // on the pager handle, or anywhere inside #drivePager never
+  // arm it, so map panning, pinch-zoom, the pager (map <->
+  // music), the queue list's vertical scroll and the seek bar
+  // all keep working. The listeners run in the capture phase:
+  // once a touch is classified as a mode swipe, the move is
+  // stopped before it reaches Leaflet, so the map does not
+  // pan under the gesture. Mouse drags use the same path, so
+  // the gesture is testable in a desktop browser too.
+  var MODE_SWIPE_EDGE = 28, MODE_SWIPE_MIN = 60;
+  var msStartX = 0, msStartY = 0, msArmed = false, msSwiping = false;
+  var msSettling = false; // a settle animation is running — no new swipe
+  // (v1.10.13) the mode switch is a visible slide, not a jump:
+  // while the finger moves, the whole page follows it
+  // (translateX(dx)); on release past the threshold it slides
+  // out in the drag direction, the mode flips off-screen, and
+  // it slides back in from the other side. Below the threshold
+  // it just slides back. The transform lives on <body> so the
+  // map, the panel and the pager all move together.
+  function modeSlideClear() {
+    var b = document.body;
+    b.style.transition = '';
+    b.style.transform = '';
+  }
+  function modeSlideSnapBack() {
+    var b = document.body;
+    msSettling = true;
+    b.style.transition = 'transform 0.2s ease-out';
+    b.style.transform = 'translateX(0)';
+    setTimeout(function () {
+      modeSlideClear();
+      msSettling = false;
+    }, 230);
+  }
+  function modeSlideSettle(newMode, dir) {
+    var b = document.body;
+    var w = window.innerWidth;
+    msSettling = true;
+    // Phase 1: keep sliding out in the drag direction.
+    b.style.transition = 'transform 0.22s ease-in';
+    b.style.transform = 'translateX(' + (dir * w) + 'px)';
+    setTimeout(function () {
+      // Phase 2: flip the mode while off-screen, then slide in
+      // from the opposite side.
+      setMode(newMode);
+      b.style.transition = 'none';
+      b.style.transform = 'translateX(' + (-dir * w) + 'px)';
+      void b.offsetWidth; // force reflow: the jump must be instant
+      b.style.transition = 'transform 0.26s ease-out';
+      b.style.transform = 'translateX(0)';
+      setTimeout(function () {
+        modeSlideClear();
+        msSettling = false;
+        // (v1.10.14) the slide's translateX is gone now, so
+        // the map rect is true again — re-centre the island
+        // over the map (the setMode report ran mid-slide and
+        // was skipped).
+        if (typeof reportIslandFrac === 'function') reportIslandFrac();
+      }, 300);
+    }, 240);
+  }
+  function modeSwipePoint(ev) {
+    if (ev.changedTouches && ev.changedTouches.length) {
+      return { x: ev.changedTouches[0].clientX,
+               y: ev.changedTouches[0].clientY };
+    }
+    return { x: ev.clientX, y: ev.clientY };
+  }
+  function modeSwipeQualifies(ev) {
+    var t = ev.target;
+    if (t && t.closest) {
+      if (t.closest('button, input, select, textarea, a,'
+          + ' .layers-panel, #pagerHandle')) return false;
+    }
+    var p = modeSwipePoint(ev);
+    // (v1.10.13) flipped: right swipe -> driving starts at the
+    // left edge; left swipe -> normal starts at the right edge.
+    if (p.x <= MODE_SWIPE_EDGE) {
+      return liveMode === 'normal';
+    }
+    if (p.x >= window.innerWidth - MODE_SWIPE_EDGE) {
+      return liveMode === 'driving'
+          && typeof pagerPage === 'function' && pagerPage() === 0;
+    }
+    return false;
+  }
+  function modeSwipeStart(ev) {
+    if (msSettling) {
+      msArmed = false; msSwiping = false;
+      return;
+    }
+    var p = modeSwipePoint(ev);
+    msStartX = p.x; msStartY = p.y;
+    msArmed = modeSwipeQualifies(ev);
+    msSwiping = false;
+  }
+  function modeSwipeMove(ev) {
+    if (!msArmed) return;
+    // Mouse only: a move with no button held is not a drag —
+    // without this, a stray mouseup outside the window could
+    // leave the gesture armed and hijack plain mouse moves.
+    if (!ev.changedTouches && !(ev.buttons & 1)) {
+      msArmed = false; msSwiping = false;
+      return;
+    }
+    var p = modeSwipePoint(ev);
+    var dx = p.x - msStartX, dy = p.y - msStartY;
+    if (!msSwiping) {
+      if (Math.abs(dx) > 24
+          && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        msSwiping = true;
+        // No transition while the finger drives: the page
+        // follows it 1:1.
+        document.body.style.transition = 'none';
+      } else {
+        return;
+      }
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    // (v1.10.13) the drag is visible: the page moves with the
+    // finger, clamped to one screen width.
+    var w = window.innerWidth;
+    if (dx > w) dx = w;
+    if (dx < -w) dx = -w;
+    document.body.style.transform = 'translateX(' + dx + 'px)';
+  }
+  function modeSwipeEnd(ev) {
+    if (msSwiping) {
+      var p = modeSwipePoint(ev);
+      var dx = p.x - msStartX, dy = p.y - msStartY;
+      if (Math.abs(dx) >= MODE_SWIPE_MIN
+          && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        // (v1.10.13) flipped: right swipe -> driving,
+        // left swipe -> normal — with a slide, not a jump.
+        modeSlideSettle(dx > 0 ? 'driving' : 'normal',
+                        dx > 0 ? 1 : -1);
+      } else {
+        modeSlideSnapBack();
+      }
+    }
+    msArmed = false; msSwiping = false;
+  }
+  function modeSwipeCancel() {
+    if (msSwiping) modeSlideSnapBack();
+    msArmed = false; msSwiping = false;
+  }
+  document.addEventListener('touchstart', modeSwipeStart, true);
+  document.addEventListener('touchmove', modeSwipeMove, { capture: true, passive: false });
+  document.addEventListener('touchend', modeSwipeEnd, true);
+  document.addEventListener('touchcancel', modeSwipeCancel, true);
+  document.addEventListener('mousedown', modeSwipeStart, true);
+  document.addEventListener('mousemove', modeSwipeMove, { capture: true, passive: false });
+  document.addEventListener('mouseup', modeSwipeEnd, true);
+
+  // ---- Driving pager: map + music (v1.8.0) ----
+  var drivePager = document.getElementById('drivePager');
+  var pagerDots = document.getElementById('pagerDots');
+  var pagerHandle = document.getElementById('pagerHandle');
+  function pagerWidth() { return drivePager ? drivePager.clientWidth : 0; }
+  function pagerPage() {
+    var w = pagerWidth();
+    return (drivePager && w > 0) ? Math.round(drivePager.scrollLeft / w) : 0;
+  }
+  function goPagerPage(i) {
+    if (!drivePager) return;
+    var x = i * pagerWidth();
+    try { drivePager.scrollTo({ left: x, behavior: 'smooth' }); }
+    catch (e) { drivePager.scrollLeft = x; }
+  }
+  function resetPager() {
+    if (drivePager) drivePager.scrollLeft = 0;
+    syncPagerUi();
+  }
+  // (v1.10.55) the sync notification's tap action opens
+  // the music page: driving mode first (which resets the
+  // pager to the map), then page 1 — in one JS turn, so
+  // the reset cannot land after the jump.
+  function openMusicPage() {
+    setMode('driving');
+    goPagerPage(1);
+  }
+  var lastPagerPage = -1;
+  function syncPagerUi() {
+    var p = pagerPage();
+    document.body.classList.toggle('music-page', p === 1);
+    if (p !== lastPagerPage) {
+      lastPagerPage = p;
+      // (v1.10.0) the native mini-player hides while the full
+      // music page is up.
+      try { if (window.Android && Android.setMiniPlayerVisible) Android.setMiniPlayerVisible(p !== 1); } catch (e) { /* ignore */ }
+      // (v1.10.65) the native music page mirrors the pager:
+      // it shows while the pager is on page 1.
+      try { if (window.Android && Android.setMusicPageVisible) Android.setMusicPageVisible(p === 1); } catch (e) { /* ignore */ }
+    }
+    // (v1.10.1) keep the island over the map while the pager
+    // moves (the rect slides mid-drag, so report every time).
+    if (p === 0) reportIslandFrac();
+    if (pagerDots) {
+      var dots = pagerDots.getElementsByClassName('dot');
+      for (var i = 0; i < dots.length; i++) {
+        dots[i].classList.toggle('active', i === p);
+      }
+    }
+  }
+  if (drivePager) drivePager.addEventListener('scroll', syncPagerUi, { passive: true });
+  if (pagerDots) pagerDots.addEventListener('click', function (ev) {
+    var dots = pagerDots.getElementsByClassName('dot');
+    for (var i = 0; i < dots.length; i++) {
+      if (dots[i] === ev.target) { goPagerPage(i); return; }
+    }
+  });
+  // Edge handle on the map page: tap goes to music; dragging it
+  // scrolls the pager (Leaflet swallows drags that start on the
+  // map itself, so the handle is the swipe path out of page 1).
+  if (pagerHandle) {
+    var hStartX = 0, hStartScroll = 0, hMoved = false;
+    pagerHandle.addEventListener('touchstart', function (ev) {
+      var t = ev.changedTouches[0];
+      hStartX = t.clientX; hStartScroll = drivePager.scrollLeft; hMoved = false;
+    }, { passive: true });
+    pagerHandle.addEventListener('touchmove', function (ev) {
+      var t = ev.changedTouches[0];
+      var dx = hStartX - t.clientX;
+      if (Math.abs(dx) > 8) hMoved = true;
+      drivePager.scrollLeft = hStartScroll + dx;
+      ev.preventDefault();
+    }, { passive: false });
+    pagerHandle.addEventListener('touchend', function () {
+      if (!hMoved) { goPagerPage(1); return; }
+      goPagerPage(pagerPage());
+    });
+    pagerHandle.addEventListener('click', function () {
+      if (!hMoved) goPagerPage(1);
+    });
+  }
+  // (v1.10.1, fixed v1.10.14) tell the native side where the
+  // map area's centre is, so the Hyper Island sits over the
+  // map — not the screen — in driving mode (the drive panel
+  // takes the right 25%). In normal mode the map is
+  // full-width, so this is 0.5.
+  // The rect is read off #mapWrap (the visible map viewport),
+  // NOT #map: #map is overscanned (134% x 157%) and rotated
+  // in driving mode, so its rect's centre is not the map's
+  // visible centre — and during a mode slide setMode runs
+  // while the body still carries the slide's translateX
+  // transform, which shifted the rect further. Two guards:
+  // reports are skipped while the body has a transform (the
+  // settle handler re-reports once the slide is done), and
+  // on the music page the map is scrolled off-screen, so its
+  // rect means nothing there — the pager reports again on
+  // return to the map page. A resize listener keeps the
+  // island over the map when the layout changes.
+  function reportIslandFrac() {
+    try {
+      if (!window.Android) return;
+      if (document.body.style.transform) return;
+      if (liveMode === 'driving' && typeof pagerPage === 'function'
+          && pagerPage() !== 0) return;
+      var m = document.getElementById('mapWrap');
+      if (!m) return;
+      var r = m.getBoundingClientRect();
+      var w = document.documentElement.clientWidth || 1;
+      var f = (r.left + r.width / 2) / w;
+      if (f < 0.1) f = 0.1;
+      if (f > 0.9) f = 0.9;
+      // (v1.10.15) also report the map's right edge, so the
+      // island is clamped inside the map and never sits on the
+      // drive panel (the island is wider than the driving map
+      // at the default ticker width, and the old centre-only
+      // report left it spilling onto the panel).
+      var rf = (r.left + r.width) / w;
+      if (rf < 0.1) rf = 0.1;
+      if (rf > 1.0) rf = 1.0;
+      if (Android.setIslandMapFracs) Android.setIslandMapFracs(f, rf);
+      else if (Android.setIslandCenterFrac) {
+        Android.setIslandCenterFrac(f);
+      }
+    } catch (e) { /* ignore */ }
+  }
+  window.addEventListener('resize', function () {
+    reportIslandFrac();
+  });
+  // (v1.10.15) driving is the startup default: re-report after
+  // load, once the layout has settled, so the first report is
+  // not taken before the driving class applies.
+  setTimeout(reportIslandFrac, 400);
+  setTimeout(reportIslandFrac, 1500);
+  // Phone status chip (v1.10.14, 0x0B): poll every 2 s in
+  // BOTH modes — the chip sits on the map, which is visible
+  // in normal mode too. Android.getPhoneStatus returns
+  // {"connected","version","bat","chg","sig","op"}; the chip
+  // shows only while connected, and re-renders only when
+  // the version changes.
+  var phoneStatusVersion = -1;
+  /* (v1.10.21) one target updater for the floating map chip.
+     (v1.10.69: the drive-panel row is gone — the native
+     DrivePanelView renders phone status itself.)
+     The battery fill uses the SVG's own units (the fill rect
+     is 19 units wide, so bat% maps to bat*19/100, never a
+     CSS % — a 100% width would overflow the 23-wide
+     outline). Bars light i < sig; unknown battery (-1)
+     shows '—' with an empty fill. */
+  function updatePhoneStatusTarget(barsEl, netEl, fillEl,
+      boltEl, pctEl, opEl, s) {
+    var bat = (typeof s.bat === 'number') ? s.bat : -1;
+    if (barsEl) {
+      var on = (typeof s.sig === 'number') ? s.sig : -1;
+      var cells = barsEl.getElementsByTagName('i');
+      for (var i = 0; i < cells.length; i++) {
+        cells[i].classList.toggle('on', i < on);
+      }
+    }
+    if (netEl) netEl.textContent = s.net || '';
+    if (fillEl) fillEl.setAttribute('width',
+        bat >= 0 ? Math.max(1, Math.round(bat * 19 / 100)) : 0);
+    if (boltEl) boltEl.style.display = s.chg ? '' : 'none';
+    if (pctEl) pctEl.textContent = bat >= 0 ? bat + '%' : '—';
+    if (opEl) opEl.textContent = s.op || '';
+  }
+  function renderPhoneStatus(s) {
+    var chip = document.getElementById('phoneChip');
+    if (!chip) return;
+    if (!s || !s.connected) {
+      chip.style.display = 'none';
+      phoneStatusVersion = -1;
+      return;
+    }
+    if (s.version === phoneStatusVersion) return;
+    phoneStatusVersion = s.version;
+    updatePhoneStatusTarget(
+        document.getElementById('phoneSigBars'),
+        document.getElementById('phoneNet'),
+        document.getElementById('phoneBatFill'),
+        document.getElementById('phoneBatBolt'),
+        document.getElementById('phoneBatPct'),
+        document.getElementById('phoneOp'), s);
+    chip.style.display = 'flex';
+  }
+  function pollPhoneStatus() {
+    if (!window.Android || !Android.getPhoneStatus) return;
+    try {
+      var raw = Android.getPhoneStatus();
+      if (!raw) return;
+      renderPhoneStatus(JSON.parse(raw));
+    } catch (e) { /* ignore */ }
+  }
+  setInterval(pollPhoneStatus, 2000);
+  pollPhoneStatus();
+
+  // Navigation-style follow target (v1.7.1): in driving mode the
+  // map centers on a point ahead of the car along the current
+  // heading, so the car sits in the lower part of the map and
+  // more of the road ahead is visible — like a navigation app.
+  // In normal mode the target is the car itself.
+  // followTargetFrom (v1.7.7): the same target for a given
+  // position — the animation loop passes the SMOOTHED marker
+  // position, so the camera tracks the arrow instead of jumping
+  // to each raw 1 s fix.
+  function followTargetFrom(lat, lon) {
+    if (liveMode !== 'driving' || !liveHasFix || !window.Drive) return [lat, lon];
+    var mpp = Drive.metersPerPixel(lat, map.getZoom());
+    // Viewport height, not the map container's: in driving mode
+    // the rotated map is larger than the viewport (see #map.rot),
+    // so getSize().y would push the car too far down. #mapWrap
+    // is the viewport.
+    var wrapEl = document.getElementById('mapWrap');
+    var viewH = (wrapEl && wrapEl.clientHeight) || map.getSize().y;
+    var aheadM = viewH * 0.22 * mpp;
+    if (!(aheadM > 0)) return [lat, lon];
+    return Drive.destPoint(lat, lon, headingDeg, aheadM);
+  }
+  function followTarget() {
+    return followTargetFrom(liveLat, liveLon);
+  }
+
+
+  // "My location" (v1.7.0): jump back to the car — in normal mode
+  // this is the only way back after panning away; in driving mode
+  // it resumes following at once.
+  var myLocBtn = document.getElementById('myLocBtn');
+  if (myLocBtn) myLocBtn.addEventListener('click', function () {
+    if (!liveHasFix) return;
+    manualUntil = 0; followUntil = 0;
+    autoZooming = true; autoPanning = true;
+    var z = Math.max(map.getZoom(), 15);
+    if (liveMode === 'driving') {
+      try { z = Android.autoZoom(liveSpeedKmh, map.getZoom()); } catch (e) { /* keep the z15 floor */ }
+    }
+    map.setView(followTarget(), z);
+    if (liveMode === 'driving' && !animRunning) {
+      animRunning = true; requestAnimationFrame(stepLiveAnimation);
+    }
+  });
+
+  // Driving-mode zoom buttons (v1.7.8): the Leaflet zoom control
+  // is hidden while driving (it rotates off-screen with #map),
+  // so these native buttons outside #mapWrap take over.
+  var zoomInBtn = document.getElementById('zoomInBtn');
+  if (zoomInBtn) zoomInBtn.addEventListener('click', function () { map.zoomIn(); });
+  var zoomOutBtn = document.getElementById('zoomOutBtn');
+  if (zoomOutBtn) zoomOutBtn.addEventListener('click', function () { map.zoomOut(); });
+
+  // One loop for marker + heading + camera (v1.7.8). The old loop
+  // eased exponentially (tau 0.22 s) on a 1 s fix cadence: 63% of
+  // the distance in 220 ms, then a near-standstill until the next
+  // fix - a visible lurch-pause every second - and it spun at
+  // 60 fps even while parked. Now the marker and the heading move
+  // at constant velocity over the measured fix interval (see
+  // updateLive), the camera follows the smoothed marker with no
+  // deadband (the old 2 px deadband made the map step in jerky
+  // 3 px jumps while the arrow glided), and the loop stops as soon
+  // as the segment is done and the heading settled.
+  function stepLiveAnimation(nowMs) {
+    if (!liveMarker || !liveHasFix) { animRunning = false; return; }
+    var t = segDurMs > 0 ? (nowMs - segStartMs) / segDurMs : 1;
+    if (t > 1) t = 1;
+    if (t < 0) t = 0;
+    animLat = segStartLat + (animTargetLat - segStartLat) * t;
+    animLon = segStartLon + (animTargetLon - segStartLon) * t;
+    liveMarker.setLatLng([animLat, animLon]);
+    var headingDelta = 0;
+    if (liveMode === 'driving') {
+      headingDeg = lerpAngle(segStartHeading, segTargetHeading, t);
+      headingDelta = Math.abs(((segTargetHeading - headingDeg + 540) % 360) - 180);
+      applyHeading();
+      if (Date.now() > followUntil) {
+        autoPanning = true;
+        map.setView(followTargetFrom(animLat, animLon), map.getZoom(), { animate: false });
+        autoPanning = false;
+      }
+      if (Date.now() > manualUntil && Date.now() - lastAutoZoomAt > 3000) {
+        try {
+          var z = Android.autoZoom(liveSpeedKmh, map.getZoom());
+          if (map.getZoom() !== z) { autoZooming = true; map.setZoom(z); lastAutoZoomAt = Date.now(); }
+        } catch (e) { /* bridge not ready */ }
+      }
+    }
+    // A new fix restarts the loop from updateLive.
+    if (t >= 1 && headingDelta < 0.2) {
+      animRunning = false;
+    } else {
+      requestAnimationFrame(stepLiveAnimation);
+    }
+  }
+
+  map.on('zoomend', function () {
+    if (autoZooming) { autoZooming = false; return; }
+    manualUntil = Date.now() + MANUAL_PAUSE_MS;
+  });
+  map.on('movestart', function () {
+    if (autoPanning) return;
+    followUntil = Date.now() + MANUAL_PAUSE_MS;
+  });
+  map.on('moveend', function () { autoPanning = false; });
+
+  function updateLive() {
+    var fix = '';
+    try { if (window.Android && Android.getLastFix) fix = Android.getLastFix() || ''; } catch (e) { fix = ''; }
+    if (!fix) return;
+    var parts = fix.split(',');
+    if (parts.length < 4) return;
+    var lat = parseFloat(parts[0]), lon = parseFloat(parts[1]);
+    var kmh = parseFloat(parts[2]);
+    var fixMs = parseFloat(parts[3]);
+    if (isNaN(lat) || isNaN(lon)) return;
+    // Same fix polled twice (the 250 ms poll beats against the
+    // 1 Hz GPS): skip it, or the marker would restart its
+    // segment on the same point and the motion would stutter.
+    if (!isNaN(fixMs) && fixMs === lastFixTimeMs && liveHasFix) return;
+    liveLat = lat; liveLon = lon;
+    liveSpeedKmh = isNaN(kmh) ? 0 : kmh;
+    var brg = parts.length > 4 ? parseFloat(parts[4]) : NaN;
+    var nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (!liveMarker) {
+      liveMarker = L.marker([lat, lon], {
+        icon: (liveMode === 'driving') ? carIcon : dotIcon,
+        interactive: false, keyboard: false
+      }).addTo(map);
+      animLat = lat; animLon = lon;
+      animTargetLat = lat; animTargetLon = lon;
+      segStartLat = lat; segStartLon = lon;
+      segStartMs = nowPerf; segDurMs = 1000;
+      segStartHeading = headingDeg; segTargetHeading = headingDeg;
+    } else {
+      // New segment from the CURRENT smoothed position - never
+      // from the last fix - so a late fix cannot yank the arrow
+      // backwards. Duration is the measured fix interval.
+      segStartLat = animLat; segStartLon = animLon;
+      animTargetLat = lat; animTargetLon = lon;
+      segStartHeading = headingDeg;
+      segDurMs = (!isNaN(fixMs) && lastFixTimeMs > 0)
+        ? Math.max(800, Math.min(1500, fixMs - lastFixTimeMs)) : 1000;
+      segStartMs = nowPerf;
+      if (!animRunning) { animRunning = true; requestAnimationFrame(stepLiveAnimation); }
+    }
+    lastFixTimeMs = fixMs;
+    // Heading (driving mode): prefer the GPS bearing from the
+    // bridge (it is held while slowing down - see
+    // TrackingService.lastBearing); fall back to the bearing
+    // between consecutive fixes while really moving.
+    if (liveMode === 'driving') {
+      if (!isNaN(brg) && brg >= 0) {
+        segTargetHeading = brg;
+      } else if (hasPrevFix && liveSpeedKmh > 10) {
+        if (distMeters(prevFixLat, prevFixLon, lat, lon) > 5) {
+          segTargetHeading = bearingDeg(prevFixLat, prevFixLon, lat, lon);
+        }
+      }
+    }
+    prevFixLat = lat; prevFixLon = lon; hasPrevFix = true;
+    if (!liveHasFix) {
+      liveHasFix = true;
+      autoZooming = true; autoPanning = true;
+      if (liveMode === 'driving') {
+        try { map.setView(followTarget(), Android.autoZoom(liveSpeedKmh, map.getZoom())); } catch (e) { map.setView(followTarget(), 17); }
+        // First-fix race (v1.7.8): entering driving mode before
+        // fix #1 never started the animation loop - the marker
+        // was created above without waking it. Fix #1 wakes it.
+        if (!animRunning) { animRunning = true; requestAnimationFrame(stepLiveAnimation); }
+      } else {
+        map.setView([lat, lon], Math.max(map.getZoom(), 15));
+      }
+    }
+  }
+  setInterval(updateLive, 250);
+  updateLive();
+
+
+  // ---- Layers panel (v1.5.1) ----
+  // The button opens the panel; a base row switches the base map,
+  // the checkbox turns the province/county overlay on/off. The
+  // panel state is refreshed whenever the base or the overlay
+  // changes (including the raster-tile-error fallback), so the
+  // marked row is always the layer actually on screen.
+  var layersBtn = document.getElementById('layersBtn');
+  var layersPanel = document.getElementById('layersPanel');
+  var boundariesChk = document.getElementById('boundariesChk');
+  var hasOffline = false;
+  try { hasOffline = !!(window.Android && Android.hasOfflineMap && Android.hasOfflineMap()); } catch (e) {}
+  function refreshLayersPanel() {
+    if (!layersPanel) return;
+    var rows = layersPanel.querySelectorAll('.layers-row');
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      r.classList.toggle('active', r.getAttribute('data-base') === currentBase);
+      if (r.getAttribute('data-base') === 'vector') r.classList.toggle('disabled', !hasOffline);
+    }
+    if (boundariesChk) boundariesChk.checked = !!boundariesOn;
+  }
+  if (layersBtn) layersBtn.addEventListener('click', function () {
+    layersPanel.style.display = (layersPanel.style.display === 'none') ? 'block' : 'none';
+    refreshLayersPanel();
+  });
+  if (layersPanel) layersPanel.addEventListener('click', function (ev) {
+    var row = ev.target.closest ? ev.target.closest('.layers-row') : null;
+    if (!row) return;
+    var kind = row.getAttribute('data-base');
+    if (kind === 'vector' && !hasOffline) return;
+    setBaseMap(kind);
+    refreshLayersPanel();
+  });
+  if (boundariesChk) boundariesChk.addEventListener('change', function () {
+    setBoundariesVisible(boundariesChk.checked);
+    refreshLayersPanel();
+  });
+
+  // Default base: offline vector when the file exists, else OSM.
+  // Default: only the OSM base map is on; the province/county
+  // overlay stays off until the user turns it on in the layers panel.
+  try {
+    if (window.Android && Android.hasOfflineMap && Android.hasOfflineMap()) setBaseMap('vector');
+    else setBaseMap('osm');
+  } catch (e) { setBaseMap('osm'); }
+  setBoundariesVisible(false);
+</script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+import com.cartracker.app.BandNormalizer;
+
+/**
+ * JVM tests for BandNormalizer (v1.10.53): each band
+ * dances relative to its own recent peak, so a sustained
+ * quiet band still shows, a loud-then-quiet passage does
+ * not pump the quiet bands, and silence stays flat.
+ * Run from the project root, like the other JVM tests.
+ */
+public class BandNormalizerTest {
+    static int checks = 0;
+
+    static void check(boolean cond, String name) {
+        checks++;
+        if (!cond) throw new AssertionError("FAIL: " + name);
+    }
+
+    /** A frame with one level on every band. */
+    static float[] flat(float v) {
+        float[] s = new float[16];
+        for (int b = 0; b < 16; b++) s[b] = v;
+        return s;
+    }
+
+    /** Feed the same frame for `frames` steps of 33 ms. */
+    static float[] feed(BandNormalizer n, float[] frame,
+                        long startMs, int frames) {
+        float[] out = null;
+        for (int i = 0; i < frames; i++) {
+            out = n.normalize(frame, true, startMs + i * 33L);
+        }
+        return out;
+    }
+
+    public static void main(String[] args) {
+        // Silence stays flat at the floor and never
+        // amplifies anything.
+        BandNormalizer sil = new BandNormalizer();
+        float[] s = feed(sil, flat(0f), 0, 30);
+        for (int b = 0; b < 16; b++) {
+            check(s[b] == 0f, "silence stays 0, band " + b);
+        }
+
+        // A sustained quiet treble line still shows: loud
+        // bass (0.9) with quiet treble (0.2) — after the
+        // followers adapt, the treble dances in its own
+        // range instead of sitting at 0.2.
+        BandNormalizer tilt = new BandNormalizer();
+        float[] tilted = new float[16];
+        for (int b = 0; b < 16; b++) {
+            tilted[b] = b < 3 ? 0.9f : 0.2f;
+        }
+        float[] t = feed(tilt, tilted, 0, 30);
+        check(t[0] > 0.8f, "loud bass still reads high, got "
+                + t[0]);
+        check(t[10] > 0.5f, "quiet treble normalises up, got "
+                + t[10]);
+
+        // A broadband burst after a treble-heavy passage:
+        // the treble follower is high from the hats, so
+        // the burst's treble reads relative to it — the
+        // bass lights strongly while the treble reads
+        // relatively less. (The burst's treble raw 0.5 is
+        // BELOW the treble's recent 0.7 peak.)
+        BandNormalizer burst = new BandNormalizer();
+        float[] hats = new float[16];
+        for (int b = 0; b < 16; b++) {
+            hats[b] = b < 3 ? 0.1f : 0.7f;
+        }
+        feed(burst, hats, 0, 30);
+        float[] boom = new float[16];
+        for (int b = 0; b < 16; b++) {
+            boom[b] = b < 3 ? 0.95f : 0.5f;
+        }
+        float[] bb = burst.normalize(boom, true, 30 * 33L);
+        check(bb[1] > 0.9f, "burst bass lights strongly, got "
+                + bb[1]);
+        check(bb[10] < bb[1] - 0.15f,
+                "burst treble reads relatively less, got "
+                        + bb[10] + " vs bass " + bb[1]);
+
+        // A sudden loud-then-quiet passage does not pump
+        // the quiet bands: right after the drop the treble
+        // still reads small against its loud follower,
+        // and only adapts up gradually over ~2 s.
+        BandNormalizer pump = new BandNormalizer();
+        feed(pump, flat(0.9f), 0, 30);
+        float[] quiet = new float[16];
+        for (int b = 0; b < 16; b++) {
+            quiet[b] = b < 3 ? 0.3f : 0.15f;
+        }
+        float[] q0 = pump.normalize(quiet, true, 30 * 33L);
+        check(q0[10] < 0.3f, "no pump right after the drop, got "
+                + q0[10]);
+        float[] qLate = feed(pump, quiet, 31 * 33L, 90);
+        check(qLate[10] > 0.5f,
+                "quiet treble adapts up gradually, got "
+                        + qLate[10]);
+
+        // While not audible the raw level passes through
+        // (no amplification) but the followers still
+        // decay, so a pause resets the scale.
+        BandNormalizer mute = new BandNormalizer();
+        feed(mute, flat(0.9f), 0, 30);
+        float[] m = mute.normalize(flat(0.05f), false, 31 * 33L);
+        check(m[5] == 0.05f, "inaudible passes raw through");
+        check(mute.follower(5) < 0.9f,
+                "follower decays while inaudible");
+
+        // A band at its sustained peak reads ~1.0, a band
+        // at half its peak reads ~0.5.
+        BandNormalizer peak = new BandNormalizer();
+        float[] loud = flat(0.8f);
+        feed(peak, loud, 0, 30);
+        float[] half = flat(0.4f);
+        float[] h = peak.normalize(half, true, 31 * 33L);
+        check(h[5] > 0.4f && h[5] < 0.65f,
+                "half-peak band reads ~0.5, got " + h[5]);
+
+        // Null / short input pads with silence and never
+        // throws; reset clears the followers.
+        BandNormalizer edge = new BandNormalizer();
+        float[] n = edge.normalize(null, true, 0);
+        for (int b = 0; b < 16; b++) {
+            check(n[b] == 0f, "null input is silence, band " + b);
+        }
+        feed(edge, flat(0.9f), 0, 10);
+        edge.reset();
+        check(edge.follower(5) == 0f, "reset clears followers");
+
+        System.out.println("BandNormalizerTest: " + checks
+                + " checks passed");
+    }
+}

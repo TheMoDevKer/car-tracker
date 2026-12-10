@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light-dance style card, selected: the same soft corners
+     with a 2dp accent border, so the chosen style stands out. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFFFFF" />
+    <corners android:radius="16dp" />
+    <stroke android:width="2dp" android:color="#22D3EE" />
+</shape>

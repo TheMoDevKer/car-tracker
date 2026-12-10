@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mini seekbar progress (v1.10.21): a sleek 6 dp pill track
+     locked to its exact height inside the 36 dp touch target
+     (android:height + gravity center_vertical on every item,
+     API 23+ — safe on minSdk 24) — Android no longer
+     stretches the track vertically. The old 9 dp halo is
+     gone: the drop-shadow item (#55000000) does that job.
+     The unplayed track is lighter (#475569) so it reads on
+     both light map tiles and dark roads. No backing box:
+     the bar floats over the map. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:height="6dp" android:gravity="center_vertical">
+        <shape android:shape="rectangle">
+            <solid android:color="#55000000" />
+            <corners android:radius="3dp" />
+        </shape>
+    </item>
+    <item android:id="@android:id/background" android:height="6dp" android:gravity="center_vertical">
+        <shape android:shape="rectangle">
+            <solid android:color="#475569" />
+            <corners android:radius="3dp" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress" android:height="6dp" android:gravity="center_vertical">
+        <clip>
+            <shape android:shape="rectangle">
+                <gradient android:startColor="#0284C7" android:endColor="#38BDF8" android:angle="0" />
+                <corners android:radius="3dp" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>

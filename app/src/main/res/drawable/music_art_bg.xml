@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Now-playing cover background (v1.10.65, native music
+     page): the HTML #musicArt — #1E293B while loading,
+     #334155 border, 12 dp radius. The ImageView clips to
+     this outline, so the cover keeps the rounded corners. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#1E293B" />
+    <corners android:radius="12dp" />
+    <stroke android:width="1dp" android:color="#334155" />
+</shape>

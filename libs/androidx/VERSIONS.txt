@@ -1,0 +1,23 @@
+# AndroidX dependencies vendored for RecyclerView 1.3.2
+# (resolved by nearest-wins Maven mediation from POMs;
+#  compile+runtime scope, non-optional only)
+# group:artifact:version type sha256
+
+androidx.recyclerview:recyclerview:1.3.2 type=aar sha256=005cf51510493a24fa48baae1a455a5258515391351a71717dd33cba95211966 file=recyclerview-1.3.2.aar
+androidx.annotation:annotation:1.1.0 type=jar sha256=d38d63edb30f1467818d50aaf05f8a692dea8b31392a049bfa991b159ad5b692 file=annotation-1.1.0.jar
+androidx.collection:collection:1.0.0 type=jar sha256=9c8d117b5c2bc120a1cdfeb857e05b495b16c36013570372a708f7827e3ac9f9 file=collection-1.0.0.jar
+androidx.core:core:1.7.0 type=aar sha256=aaf6734226fff923784f92f65d78a2984dbf17534138855c5ce2038f18656e0b file=core-1.7.0.aar
+androidx.customview:customview:1.0.0 type=aar sha256=20e5b8f6526a34595a604f56718da81167c0b40a7a94a57daa355663f2594df2 file=customview-1.0.0.aar
+androidx.customview:customview-poolingcontainer:1.0.0 type=aar sha256=3584102fc49bf399c56e3b7be4bfe12000c46112320cd8cf85cc0a8f93f3e752 file=customview-poolingcontainer-1.0.0.aar
+androidx.annotation:annotation-experimental:1.1.0 type=aar sha256=0157de61a2064047896a058080f3fd67ba57ad9a94857b3f7a363660243e3f90 file=annotation-experimental-1.1.0.aar
+androidx.lifecycle:lifecycle-runtime:2.3.1 type=aar sha256=dd294f4a689c71ff877fd41f3b67a3a62f7760d44ce420e6130f1fc3569d8f00 file=lifecycle-runtime-2.3.1.aar
+androidx.versionedparcelable:versionedparcelable:1.1.1 type=aar sha256=57e8d93260d18d5b9007c9eed3c64ad159de90c8609ebfc74a347cbd514535a4 file=versionedparcelable-1.1.1.aar
+androidx.concurrent:concurrent-futures:1.0.0 type=jar sha256=5595a40e278a7b39fa78a09490e3d7f3faa95c7b01447148bd38b5ade0605c35 file=concurrent-futures-1.0.0.jar
+androidx.core:core-ktx:1.5.0 type=aar sha256=5964cfe7a4882da2a00fb6ca3d3a072d04139208186f7bc4b3cb66022764fc42 file=core-ktx-1.5.0.aar
+org.jetbrains.kotlin:kotlin-stdlib:1.6.21 type=jar sha256=739c526672bb337573b28f63afa8306eb088b0c3a0967f56d6c89f4a3012a492 file=kotlin-stdlib-1.6.21.jar
+androidx.lifecycle:lifecycle-common:2.3.1 type=jar sha256=15848fb56db32f4c7cdc72b324003183d52a4884d6bf09be708ac7f587d139b5 file=lifecycle-common-2.3.1.jar
+androidx.arch.core:core-common:2.1.0 type=jar sha256=fe1237bf029d063e7f29fe39aeaf73ef74c8b0a3658486fc29d3c54326653889 file=core-common-2.1.0.jar
+androidx.arch.core:core-runtime:2.1.0 type=aar sha256=dd77615bd3dd275afb11b62df25bae46b10b4a117cd37943af45bdcbf8755852 file=core-runtime-2.1.0.aar
+com.google.guava:listenablefuture:1.0 type=jar sha256=e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069 file=listenablefuture-1.0.jar
+org.jetbrains.kotlin:kotlin-stdlib-common:1.6.21 type=jar sha256=183bec59cd9f3a14957b190e8c879cf1194bd1f106b0a7b6e1cbb8790d242363 file=kotlin-stdlib-common-1.6.21.jar
+org.jetbrains:annotations:13.0 type=jar sha256=ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478 file=annotations-13.0.jar

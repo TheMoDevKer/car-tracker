@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Trip cards per row: 1 in portrait, 2 in landscape (values-land). -->
+    <integer name="trip_columns">1</integer>
+</resources>

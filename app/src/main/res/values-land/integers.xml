@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Landscape (the head unit, 1024x600): two trip cards per row. -->
+    <integer name="trip_columns">2</integer>
+</resources>

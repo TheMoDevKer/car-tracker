@@ -1,0 +1,401 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native music page (v1.10.65, native rewrite): the HTML
+     #musicPage in livemap.html as native Views. Sizes/colours
+     are the page's CSS values (CSS px = dp): page bg #0F172A,
+     queue 25% of the SCREEN width (1/3 of the 75% page),
+     now-playing column 50% (2/3 of the page) — the user's
+     25/50/25 spec in v1.10.72 (list 25% | player 50% |
+     panel 25%); art 84 px, buttons 68/80 px (v1.10.66
+     square — the v1.10.67 round bigger ones were reverted
+     at the user's order in v1.10.68), gaps 16 px. The page
+     is dir=rtl, so the now-playing column is on the RIGHT
+     and the queue on the LEFT. Inflated by
+     NativeMusicPageView (merge root) into a FrameLayout:
+     the blurred cover background (#musicBg) is the first
+     child, behind the content columns (v1.10.68). The
+     queue RecyclerView container (musicQueueNative from
+     activity_main.xml) is reparented into #musicQueueArea
+     at runtime — the list itself is unchanged.
+     (v1.10.70) NO scrolling container here or in the
+     panel: the player column's fixed content is budgeted
+     to ~339 dp (v1.10.71: art 84 dp, source row 36 dp —
+     was ~372 dp with 96 dp art) so it fits a 367 dp-tall
+     phone landscape screen with the transport buttons
+     visible; only the queue RecyclerView scrolls.
+     Title/artist are single-line and scrolled by the
+     custom cyclical scroller (v1.10.73), never wrap
+     to a second line. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- (v1.10.68) Blurred cover background (#musicBg):
+         the current track's cover, blurred, at 0.35
+         alpha over the #0F172A page background — the
+         page's opacity 0.35. GONE while the track has
+         no cover. Behind everything (first child). -->
+    <ImageView
+        android:id="@+id/musicBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.35"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <!-- Content columns (now-playing + queue). -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layoutDirection="rtl"
+        android:orientation="horizontal">
+
+    <!-- Now-playing column (right, 2/3 of the page = 50%
+         of the screen). -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="2"
+        android:orientation="vertical"
+        android:gravity="center_vertical"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
+
+        <!-- Source switch: device / phone / synced (icons
+             only) + sync button, same row as the page. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="8dp">
+
+            <ImageButton
+                android:id="@+id/musicSrcLocalBtn"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="@drawable/music_src_btn_active"
+                android:contentDescription="دستگاه"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_src_device" />
+
+            <ImageButton
+                android:id="@+id/musicSrcPhoneBtn"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/music_src_btn"
+                android:contentDescription="گوشی"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_src_phone" />
+
+            <ImageButton
+                android:id="@+id/musicSrcSyncedBtn"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/music_src_btn"
+                android:contentDescription="همگام‌شده"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_src_synced" />
+
+            <ImageButton
+                android:id="@+id/musicSyncBtn"
+                android:layout_width="44dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/music_src_btn"
+                android:contentDescription="همگام‌سازی"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sync" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/musicStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="موزیک دستگاه"
+            android:textColor="#94A3B8"
+            android:textSize="15sp" />
+
+        <ImageView
+            android:id="@+id/musicArt"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/music_art_bg"
+            android:clipToOutline="true"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
+        <!-- (v1.10.73) Single-line, never a second line.
+             NO built-in marquee: the title/artist are
+             scrolled by the custom cyclical scroller in
+             NativeMusicPageView (CycleScroll) — one
+             direction (Persian rightward, English
+             leftward), full exit, then re-entry. When the
+             text fits it stays put, centred. -->
+        <TextView
+            android:id="@+id/musicTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:gravity="center"
+            android:singleLine="true"
+            android:text="—"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/musicArtist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:gravity="center"
+            android:singleLine="true"
+            android:text="—"
+            android:textColor="#CBD5E1"
+            android:textSize="17sp" />
+
+        <!-- Progress: LTR so the fill grows left-to-right,
+             position left, total right — like the page. -->
+        <LinearLayout
+            android:id="@+id/musicProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layoutDirection="ltr"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/musicPos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="۰:۰۰"
+                android:textColor="#E2E8F0"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <SeekBar
+                android:id="@+id/musicSeek"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:max="1000"
+                android:progressDrawable="@drawable/music_seek_progress"
+                android:splitTrack="false"
+                android:thumb="@drawable/mini_seek_thumb" />
+
+            <TextView
+                android:id="@+id/musicDur"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="۰:۰۰"
+                android:textColor="#E2E8F0"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Transport: next on the right, previous on the
+             left (RTL flow: first child is rightmost).
+             (v1.10.66) next/prev 68 dp, play 80 dp, the
+             HTML .music-controls buttons: #1E293B with a
+             20 dp radius (music_transport_btn) for
+             next/prev, #0284C7 with a 12 dp radius
+             (btn_primary) for play, centerInside so the
+             24 dp glyph stays 24 dp. (v1.10.67 made them
+             round and bigger; the user ordered the exact
+             revert in v1.10.68.) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/musicNextBtn"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:background="@drawable/music_transport_btn"
+                android:contentDescription="بعدی"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_next" />
+
+            <ImageButton
+                android:id="@+id/musicPlayBtn"
+                android:layout_width="80dp"
+                android:layout_height="80dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@drawable/btn_primary"
+                android:contentDescription="پخش / توقف"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_play" />
+
+            <ImageButton
+                android:id="@+id/musicPrevBtn"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:background="@drawable/music_transport_btn"
+                android:contentDescription="قبلی"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_prev" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/musicAccessBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/music_transport_btn"
+            android:text="فعال‌کردن دسترسی اعلان برای نمایش نام آهنگ"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/musicStorageBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/music_transport_btn"
+            android:text="فعال‌کردن دسترسی حافظه برای موزیک‌های دستگاه"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Divider between the columns (the queue's right
+         border on the page). -->
+    <View
+        android:layout_width="1dp"
+        android:layout_height="match_parent"
+        android:background="#334155" />
+
+    <!-- Queue column (left, 1/3 of the page = 25% of the
+         screen). Only this column scrolls (the
+         RecyclerView inside #musicQueueArea). -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="#0F172A"
+        android:orientation="vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:id="@+id/musicQueueHead"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="10dp"
+            android:text="لیست پخش"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <!-- Search + sort, same row. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/musicSearchInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/music_src_btn"
+                android:hint="جستجو در لیست پخش…"
+                android:inputType="text"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:textColor="#E2E8F0"
+                android:textColorHint="#64748B"
+                android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/musicSortBtn"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/music_src_btn"
+                android:contentDescription="مرتب‌سازی"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sort" />
+        </LinearLayout>
+
+        <!-- First-run / manual local-scan wait: indeterminate
+             bar + the one-time message (never a dialog). -->
+        <LinearLayout
+            android:id="@+id/musicScanProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <ProgressBar
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:indeterminate="true"
+                android:indeterminateTint="#0284C7" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:paddingTop="8dp"
+                android:text="لطفاً صبر کنید — موزیک‌های هدیونیت در حال خوانده شدن است. این کار فقط یک بار انجام می‌شود."
+                android:textColor="#94A3B8"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- Queue list area: the native RecyclerView
+             container is reparented here at runtime; the
+             empty message floats over it. -->
+        <FrameLayout
+            android:id="@+id/musicQueueArea"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <TextView
+                android:id="@+id/musicQueueEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:padding="24dp"
+                android:text="لیست پخش در دسترس نیست"
+                android:textColor="#94A3B8"
+                android:textSize="15sp"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+    </LinearLayout>
+</merge>

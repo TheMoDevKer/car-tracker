@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- QR (phone) icon at the top of the drive panel
+     (#driveQrIcon in livemap.html): a minimal phone glyph,
+     18x18, stroke #94A3B8. SVG: rect x6 y2.5 w12 h19 rx2.5
+     stroke 1.8, line 10,5 -> 14,5 stroke 1.6 round cap. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#94A3B8"
+        android:strokeWidth="1.8"
+        android:pathData="M8.5,2.5h7a2.5,2.5 0 0 1 2.5,2.5v14a2.5,2.5 0 0 1 -2.5,2.5h-7a2.5,2.5 0 0 1 -2.5,-2.5V5a2.5,2.5 0 0 1 2.5,-2.5z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#94A3B8"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M10,5h4" />
+</vector>

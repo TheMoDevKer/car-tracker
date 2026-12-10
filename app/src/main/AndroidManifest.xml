@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.cartracker.app"
+    android:versionCode="98"
+    android:versionName="1.10.73">
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- (v1.10.55) the background music-sync service runs
+         as a dataSync foreground service (type exists since
+         API 29; the permission itself is API 34+, harmless
+         to declare below it). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- CarLink (v1.9.0): Bluetooth off while streaming.
+         (v1.10.30) WRITE_SECURE_SETTINGS is gone with the
+         reflection startTethering fallback — the service
+         never turns the hotspot on or off by itself.
+         BLUETOOTH_CONNECT only applies on API 31+. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- (v1.10.43) the in-app device player (LocalPlayer)
+         reads MediaStore audio: the classic permission on
+         the head unit (Android 10), the scoped one on
+         API 33+ (declared here, harmless below 33). -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- (v1.10.48) the Visualizer on the in-app player's
+         own audio session needs RECORD_AUDIO (dangerous:
+         asked at runtime) and MODIFY_AUDIO_SETTINGS
+         (normal). The Visualizer analyses only this app's
+         own playback, never the microphone — but the
+         system still names/shows RECORD_AUDIO as
+         microphone/audio. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <!-- (v1.10.48) RECORD_AUDIO implies a microphone, but
+         this app has none to use: the Visualizer reads
+         only its own playback. Declare it not-required so
+         a mic-less device (the head unit) is never
+         filtered or refused at install. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <application
+        android:label="ردیاب خودرو"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ExportActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".LightDanceActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- Foreground GPS tracking (blank notification). -->
+        <service
+            android:name=".TrackingService"
+            android:foregroundServiceType="location"
+            android:exported="false" />
+        <!-- CarLink phone link: audio playback from the phone
+             (v1.9.0). -->
+        <service
+            android:name=".CarLinkService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+        <!-- Background music sync (v1.10.55): the transfer
+             confirmed in the sync dialog keeps running after
+             the dialog closes, with a progress notification. -->
+        <service
+            android:name=".MusicSyncService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+        <!-- Local playback: reads the active media session
+             (v1.10.0, restored). exported=true is required for
+             the system to bind, and the permission restricts
+             binding to the system. -->
+        <service
+            android:name=".MusicListenerService"
+            android:label="ردیاب خودرو — موزیک"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- Car on/off: boot + ACC power. -->
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+        <!-- (v1.10.24) ACC watchdog: periodic job that restarts the
+             services when a sleep-wake missed them. No new
+             permission: setPersisted(true) uses the existing
+             RECEIVE_BOOT_COMPLETED. -->
+        <service android:name=".WatchdogJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+    </application>
+
+</manifest>

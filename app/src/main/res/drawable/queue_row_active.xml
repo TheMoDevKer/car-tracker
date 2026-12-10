@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- (v1.10.57) Active queue row: the web .qrow.active blue,
+     rounded like the web rows (10 dp). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#0284C7" />
+    <corners android:radius="10dp" />
+</shape>

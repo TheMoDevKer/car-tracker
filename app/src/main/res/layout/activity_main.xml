@@ -1,0 +1,986 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/app_bg">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- Trips tab: list (filter on top) or, after tapping a
+             card, that trip's route on the map with the speed
+             chart below it. -->
+        <LinearLayout
+            android:id="@+id/tripsTab"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:id="@+id/tripsListContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/tripsBackButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_secondary"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:text="‹ بازگشت" />
+
+                    <Button
+                        android:id="@+id/fromDateButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_secondary"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:text="از تاریخ" />
+
+                    <Button
+                        android:id="@+id/toDateButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_secondary"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:text="تا تاریخ" />
+
+                    <Button
+                        android:id="@+id/clearFilterButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_secondary"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:text="حذف فیلتر"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <GridView
+                    android:id="@+id/tripList"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="8dp"
+                    android:numColumns="@integer/trip_columns"
+                    android:verticalSpacing="4dp"
+                    android:horizontalSpacing="8dp"
+                    android:stretchMode="columnWidth"
+                    android:listSelector="@android:color/transparent" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/tripDetailContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/detailBackButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/btn_secondary"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:text="بازگشت" />
+
+                    <TextView
+                        android:id="@+id/detailHeader"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_gravity="center_vertical"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/detailMapStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:textColor="#B45309" />
+
+                <!-- The speed chart floats over the bottom of the
+                     map (v1.7.0): its background is translucent, so
+                     the route stays visible behind it. -->
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="8dp">
+
+                    <WebView
+                        android:id="@+id/detailMapWeb"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+
+                    <com.cartracker.app.SpeedChartView
+                        android:id="@+id/detailSpeedChart"
+                        android:layout_width="match_parent"
+                        android:layout_height="140dp"
+                        android:layout_gravity="bottom" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="8dp">
+
+                    <Button
+                        android:id="@+id/detailQrButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_primary"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:text="QR و دانلود خروجی" />
+
+                    <Button
+                        android:id="@+id/detailDeleteButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_danger"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:text="حذف سفر" />
+                </LinearLayout>
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <!-- Settings tab. -->
+        <ScrollView
+            android:id="@+id/settingsTab"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="تنظیمات"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <TextView
+                    android:id="@+id/statusText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <TextView
+                    android:id="@+id/storageText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="2dp" />
+
+                <Button
+                    android:id="@+id/exportRangeButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/btn_secondary"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp"
+                    android:text="خروجی بازهٔ زمانی" />
+
+                <Button
+                    android:id="@+id/changePinButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/btn_secondary"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp"
+                    android:text="تغییر رمز" />
+
+                <Button
+                    android:id="@+id/dlMapButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/btn_primary"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:text="دانلود نقشه" />
+
+                <ProgressBar
+                    android:id="@+id/dlProgress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:max="100"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/dlText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_secondary" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="بازهٔ ثبت نقاط"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <Button
+                        android:id="@+id/intervalMinus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/btn_secondary"
+                        android:textColor="@color/text_primary"
+                        android:textSize="18sp"
+                        android:text="−" />
+
+                    <TextView
+                        android:id="@+id/intervalValue"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_primary"
+                        android:text="۱ ثانیه" />
+
+                    <Button
+                        android:id="@+id/intervalPlus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/btn_secondary"
+                        android:textColor="@color/text_primary"
+                        android:textSize="18sp"
+                        android:text="+" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="شفافیت نمودار سفر"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <SeekBar
+                        android:id="@+id/chartAlphaBar"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="80" />
+
+                    <TextView
+                        android:id="@+id/chartAlphaValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="8dp"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_primary"
+                        android:text="۲۲٪" />
+                </LinearLayout>
+
+                <!-- (v1.10.15) Seek-bar transparency: the slider
+                     shows transparency percent (0 = opaque,
+                     100 = invisible), default 30%. It drives the
+                     native mini bar and the music-page bar. -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="شفافیت نوار پیشرفت"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <SeekBar
+                        android:id="@+id/seekBarAlphaBar"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="100" />
+
+                    <TextView
+                        android:id="@+id/seekBarAlphaValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="8dp"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_primary"
+                        android:text="۳۰٪" />
+                </LinearLayout>
+
+                <!-- (v1.10.34) Island transparency: the slider
+                     shows transparency percent (0 = opaque,
+                     100 = invisible), default 20% — the same
+                     0xCC look the pill had before. It drives
+                     only the pill background; the white text
+                     and icons stay fully opaque. While the QR
+                     is showing, the pill is forced opaque
+                     regardless of this setting. -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="شفافیت جزیره"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <SeekBar
+                        android:id="@+id/islandTransparencyBar"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="100" />
+
+                    <TextView
+                        android:id="@+id/islandTransparencyValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="8dp"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_primary"
+                        android:text="۲۰٪" />
+                </LinearLayout>
+
+                <!-- (v1.10.41) Light dance under the driving
+                     speed: tapping this row opens a dedicated
+                     selection page with animated previews
+                     (LightDanceActivity) instead of the old
+                     dropdown. The row shows the current style
+                     name; the drive panel re-reads the choice
+                     about once a second, so it applies live. -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="رقص نور"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:id="@+id/lightDanceRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/lightDanceValue"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="‹"
+                        android:textSize="22sp"
+                        android:textColor="@color/text_muted" />
+                </LinearLayout>
+
+                <!-- (v1.10.56) Manual device-library re-scan:
+                     the library is scanned automatically only
+                     on the first run; this row is the manual
+                     control (it also re-reads the sync
+                     folder). The value shows the library size
+                     — "سینک نشده" before the first scan. -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="آهنگ‌های دستگاه"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:id="@+id/localSyncRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="همگام‌سازی دستی"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:id="@+id/localSyncValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_muted" />
+                </LinearLayout>
+
+                <CheckBox
+                    android:id="@+id/phoneGpsCheck"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="GPS گوشی (وقتی وصل است)"
+                    android:textSize="16sp"
+                    android:textColor="@color/text_primary" />
+
+                <CheckBox
+                    android:id="@+id/swapHwMediaKeysCheck"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="جابجایی دکمه‌های بعدی/قبلی"
+                    android:textSize="16sp"
+                    android:textColor="@color/text_primary" />
+
+                <!-- (v1.10.31) Diagnostics log: OFF by default,
+                     the user turns it on by hand when the
+                     auto-hotspot / BT link misbehaves. -->
+                <CheckBox
+                    android:id="@+id/logCheck"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="لاگ تشخیصی (برای بررسی مشکل اتصال)"
+                    android:textSize="16sp"
+                    android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/showLogButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="نمایش لاگ" />
+
+                    <Button
+                        android:id="@+id/shareLogButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="ارسال لاگ" />
+
+                    <Button
+                        android:id="@+id/clearLogButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="پاک کردن لاگ" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/deleteAllButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/btn_danger"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:text="حذف همهٔ سفرها" />
+
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Live map tab. -->
+        <FrameLayout
+            android:id="@+id/mapTab"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <WebView
+                android:id="@+id/liveMapWeb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
+
+        <!-- Driving tab: the same shared live-map WebView, moved
+             here when the driving tab is active (v1.8.0).
+             (v1.10.67) dark background, like the native panel:
+             the root background is near-white (#F1F5F9) and
+             the WebView's bare body is white, so any gap in
+             this tab showed white (half the info panel stayed
+             white). -->
+        <FrameLayout
+            android:id="@+id/driveTab"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#0F172A"
+            android:visibility="gone" />
+
+        <!-- (v1.10.58) Native recycling queue list: a
+             RecyclerView overlaying the WebView exactly where the
+             music page's #musicQueueList sits (rect reported
+             by the page, see MusicQueueNativeList). It sits
+             above the WebView but BELOW the island/dismiss
+             layer, so the island always stays on top. GONE
+             until the page reports a valid rect; the HTML
+             list is the fallback. -->
+        <FrameLayout
+            android:id="@+id/musicQueueNative"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/musicQueueRecyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:scrollbars="vertical" />
+        </FrameLayout>
+
+        <!-- Dismiss layer (v1.10.3): while the island is expanded,
+             a tap anywhere on the page collapses it. It sits below
+             the island, above the map/tabs content. -->
+        <View
+            android:id="@+id/miniIslandDismiss"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:visibility="gone" />
+
+        <!-- Hyper Island mini-player (v1.10.0): floats over every
+             tab, top center. Tap to expand for the controls. -->
+        <LinearLayout
+            android:id="@+id/miniIsland"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/mini_island_bg"
+            android:orientation="vertical"
+            android:padding="6dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:id="@+id/miniIslandCover"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                <!-- v1.10.3: each line lives in a clipped wrapper
+                     so a long title can slide through it like a
+                     ticker instead of the old back-and-forth
+                     marquee. v1.10.6: the wrapper is a FIXED 340 dp
+                     (set in code), so the island never changes
+                     size with the track. The TextView is pinned
+                     to the wrapper's left edge, so the slide
+                     geometry is the same in RTL and LTR. -->
+                <FrameLayout
+                    android:id="@+id/miniIslandTitleWrap"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        android:id="@+id/miniIslandTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal|top"
+                        android:singleLine="true"
+                        android:textDirection="firstStrong"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/miniIslandArtistWrap"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        android:id="@+id/miniIslandArtist"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal|top"
+                        android:singleLine="true"
+                        android:textDirection="firstStrong"
+                        android:textColor="#CBD5E1"
+                        android:textSize="12sp" />
+                </FrameLayout>
+                </LinearLayout>
+
+                <!-- Playing indicator (v1.10.7): three little
+                     equaliser bars that dance while a track plays
+                     and sit flat when paused. Always laid out, so
+                     the island width never changes.
+                     (v1.10.38) each bar is 16 dp tall (the dance
+                     maximum) and is shrunk with setScaleY from a
+                     fast ticker — never resized with LayoutParams,
+                     or the dance goes steppy again. -->
+                <LinearLayout
+                    android:id="@+id/miniEqBars"
+                    android:layout_width="wrap_content"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/miniEqBar1"
+                        android:layout_width="3dp"
+                        android:layout_height="16dp"
+                        android:background="#FFFFFF" />
+
+                    <View
+                        android:id="@+id/miniEqBar2"
+                        android:layout_width="3dp"
+                        android:layout_height="16dp"
+                        android:layout_marginStart="2dp"
+                        android:background="#FFFFFF" />
+
+                    <View
+                        android:id="@+id/miniEqBar3"
+                        android:layout_width="3dp"
+                        android:layout_height="16dp"
+                        android:layout_marginStart="2dp"
+                        android:background="#FFFFFF" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Expanded: bigger cover + controls.
+                 v1.10.1: the whole block is centred in the pill. -->
+            <LinearLayout
+                android:id="@+id/miniIslandExpanded"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/miniIslandCoverBig"
+                    android:layout_width="96dp"
+                    android:layout_height="96dp"
+                    android:layout_gravity="center_horizontal"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+
+                <!-- (v1.10.37) equaliser bars for the expanded
+                     island: the pill bars (miniEqBars) live in
+                     the collapsed row, so the expanded island
+                     had no animation at all. Same dance as the
+                     pill bars, larger (5 dp wide, 6-28 dp tall),
+                     driven by the same 250 ms tick.
+                     (v1.10.38) each bar is 28 dp tall (the dance
+                     maximum) and is shrunk with setScaleY from
+                     the fast ticker — never resized. -->
+                <LinearLayout
+                    android:id="@+id/miniEqBarsBig"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/miniEqBarBig1"
+                        android:layout_width="5dp"
+                        android:layout_height="28dp"
+                        android:background="#FFFFFF" />
+
+                    <View
+                        android:id="@+id/miniEqBarBig2"
+                        android:layout_width="5dp"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="3dp"
+                        android:background="#FFFFFF" />
+
+                    <View
+                        android:id="@+id/miniEqBarBig3"
+                        android:layout_width="5dp"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="3dp"
+                        android:background="#FFFFFF" />
+                </LinearLayout>
+
+                <!-- v1.10.3: next on the right, previous on the
+                     left (RTL flow: first child is rightmost).
+                     (v1.10.33) id added: the row is hidden while
+                     the QR is showing. -->
+                <LinearLayout
+                    android:id="@+id/miniIslandControls"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/miniNextBtn"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:background="@drawable/mini_island_bg"
+                        android:contentDescription="بعدی"
+                        android:src="@drawable/ic_next" />
+
+                    <ImageButton
+                        android:id="@+id/miniPlayBtn"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/btn_primary"
+                        android:contentDescription="پخش / توقف"
+                        android:src="@drawable/ic_play" />
+
+                    <ImageButton
+                        android:id="@+id/miniPrevBtn"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:background="@drawable/mini_island_bg"
+                        android:contentDescription="قبلی"
+                        android:src="@drawable/ic_prev" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+    <!-- Mini seekbar (v1.10.0, floated onto the map in
+         v1.10.17): it used to be a docked row below the
+         content, and once its own backing was removed
+         (v1.10.15) the near-white root background
+         (@color/app_bg, #F1F5F9) showed through it — that
+         was the white strip the user saw. Now the row is
+         gone entirely: the bar lives inside the content
+         FrameLayout, anchored to its bottom, so it floats
+         ON the map tiles with no background at all. Its
+         right edge follows the map's right edge in code
+         (applySeekBarPosition), so in driving mode it
+         never floats over the drive panel. The whole row
+         is LTR — the bar fills left-to-right, with the
+         position on the left. Transparency comes from the
+         Settings slider (default 30%). -->
+    <LinearLayout
+        android:id="@+id/miniSeekBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="8dp"
+        android:layoutDirection="ltr"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/miniPosText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="۰:۰۰"
+            android:textColor="#000000"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:shadowColor="#E6FFFFFF"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="3" />
+
+        <!-- (v1.10.21) 36 dp touch target, splitTrack off so
+             the track is never notched around the thumb.
+             No thumbOffset: the framework default (half the
+             30 dp thumb = 15 dp) keeps the thumb fully
+             visible at 0% and 100% — thumbOffset=0 would
+             let its centre travel the full track width and
+             clip ~3 dp at each end (only 8 dp margin + 4 dp
+             padding of inset). -->
+        <SeekBar
+            android:id="@+id/miniSeek"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:max="1000"
+            android:progressDrawable="@drawable/mini_seek_progress"
+            android:thumb="@drawable/mini_seek_thumb"
+            android:splitTrack="false" />
+
+        <TextView
+            android:id="@+id/miniDurText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="۰:۰۰"
+            android:textColor="#000000"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:shadowColor="#E6FFFFFF"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="3" />
+    </LinearLayout>
+
+    </FrameLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
+
+    <!-- Bottom tabs: trips (right), settings, map, driving (left)
+         in RTL. -->
+    <LinearLayout
+        android:id="@+id/tabBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:background="@color/surface"
+        android:padding="6dp">
+
+        <Button
+            android:id="@+id/tripsTabButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp"
+            android:text="سفرها" />
+
+        <Button
+            android:id="@+id/settingsTabButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp"
+            android:text="تنظیمات" />
+
+        <Button
+            android:id="@+id/mapTabButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp"
+            android:text="نقشه" />
+
+        <Button
+            android:id="@+id/driveTabButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp"
+            android:text="رانندگی" />
+    </LinearLayout>
+
+</LinearLayout>
