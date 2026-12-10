@@ -157,23 +157,18 @@ public class MusicQueueNativeGuardTest {
         check(!bridge.contains("public void loadMoreQueue"),
                 "bridge loadMoreQueue deleted");
 
-        // Page: (v1.10.69) the HTML queue is deleted — no
-        // rect report, no native-active switch, no search
-        // forward, no renderQueue fallback, no header-only
-        // update. The native list is the only list.
-        String html = read("app/src/main/assets/livemap.html");
-        check(!html.contains("function reportQueueRect"),
-                "page rect report deleted");
-        check(!html.contains("function setNativeQueueActive"),
-                "page native-active switch deleted");
-        check(!html.contains("Android.setQueueRect"),
-                "page no longer calls setQueueRect");
-        check(!html.contains("Android.setQueueSearch"),
-                "page no longer forwards the search query");
-        check(!html.contains("function renderQueue"),
-                "HTML renderQueue deleted (no fallback)");
-        check(!html.contains("updateQueueHeaderOnly"),
-                "page header-only update deleted");
+        // Page: (v1.10.69) the HTML queue is deleted, and
+        // (v1.10.74, native-map branch) the whole page file
+        // is deleted — no rect report, no native-active
+        // switch, no search forward, no renderQueue
+        // fallback, no header-only update. The native list
+        // is the only list.
+        check(!new java.io.File(
+                "app/src/main/assets/livemap.html").exists(),
+                "livemap.html deleted (native map owns the page)");
+        check(!new java.io.File(
+                "app/src/main/assets/map.html").exists(),
+                "map.html deleted (native detail map owns it)");
 
         // Covers: the native path exists next to the Base64 one.
         String router = read(
@@ -259,16 +254,9 @@ public class MusicQueueNativeGuardTest {
         // read 0x0 and the native list hid and re-showed
         // every second. (v1.10.69) the HTML list, its
         // visibility hack and the rect report are all
-        // deleted — the loop cannot come back.
-        check(!html.contains("style.visibility"),
-                "no HTML visibility hack left");
-        check(!html.contains(
-                "musicQueueListEl.style.display = nativeQueueActive"),
-                "page no longer display:none-s the list");
-        check(!html.contains("lastQueueRectReport"),
-                "rect report has no dedup (heartbeat)");
-        check(!html.contains("Android.setQueueRect"),
-                "page no longer reports the rect");
+        // deleted; (v1.10.74) the whole page file is gone
+        // (asserted at the top of this test) — the loop
+        // cannot come back.
 
         // (v1.10.59) First-run / manual local-scan wait bar
         // + message, driven by LocalPlayer.isScanning().
@@ -280,23 +268,16 @@ public class MusicQueueNativeGuardTest {
                 "scan sets the in-flight flag");
         check(player.contains("scanInFlight = false"),
                 "scan completion clears the flag");
-        check(bridge.contains("public boolean isLocalMusicScanning"),
-                "bridge has isLocalMusicScanning");
-        check(hasAnnotationBefore(bridge,
-                "public boolean isLocalMusicScanning"),
-                "isLocalMusicScanning is @JavascriptInterface");
+        // (v1.10.74, native-map branch) isLocalMusicScanning
+        // left MapBridge with the JS interface: the native
+        // page reads LocalPlayer.isScanning() directly.
+        String musicPage = read(
+                "app/src/main/java/com/cartracker/app/NativeMusicPageView.java");
+        check(musicPage.contains(
+                "LocalPlayer.get(activity).isScanning()"),
+                "native page reads LocalPlayer.isScanning()");
         // (v1.10.69) the HTML wait bar is deleted; the native
         // music page shows the same bar + message instead.
-        check(!html.contains("id=\"musicScanProgress\""),
-                "HTML scan progress element deleted");
-        check(!html.contains(
-                "لطفاً صبر کنید — موزیک‌های هدیونیت در حال خوانده شدن است. این کار فقط یک بار انجام می‌شود."),
-                "HTML one-time wait message deleted");
-        check(!html.contains("Android.isLocalMusicScanning"),
-                "page no longer polls the scan state");
-        check(!html.contains(
-                "musicScanProgressEl.style.display"),
-                "HTML wait bar toggle deleted");
         String nativePage = read(
                 "app/src/main/res/layout/native_music_page.xml");
         check(nativePage.contains("android:id=\"@+id/musicScanProgress\""),
@@ -365,23 +346,9 @@ public class MusicQueueNativeGuardTest {
         // only on a track change / fresh render, never
         // while the user drags or while searching.
         // (v1.10.69) the HTML fallback is deleted with the
-        // queue — scroll-to-playing lives in the native
-        // controller (MusicQueueScroll) only.
-        check(!html.contains("function scrollQueueToActive"),
-                "HTML scroll-to-active helper deleted");
-        check(!html.contains("block: 'center'"),
-                "no HTML centered scroll");
-        check(!html.contains("lastQueueManualScrollMs"),
-                "no HTML drag tracking");
-        check(!html.contains(
-                "patchQueueInPlace(q, activeChanged)"),
-                "HTML patch helper deleted");
-        check(!html.contains(
-                "if (!musicSearchQuery) scrollQueueToActive(false)"),
-                "no HTML render-while-searching guard");
-        check(!html.contains(
-                "scrollIntoView({ block: 'nearest' })"),
-                "no more nearest-edge scrolling");
+        // queue; (v1.10.74) the whole page file is gone —
+        // scroll-to-playing lives in the native controller
+        // (MusicQueueScroll) only.
 
         System.out.println("MusicQueueNativeGuardTest OK ("
                 + checks + " checks)");

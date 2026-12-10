@@ -130,16 +130,20 @@ public class LayoutGuardTest {
 
         // MapBridge keeps the activity reference (the old
         // `ctx instanceof MainActivity` check was always false
-        // because ctx is the application context) and exposes
-        // the two new bridge calls.
+        // because ctx is the application context). The island
+        // fracs no longer go through the bridge (v1.10.74):
+        // the native container reports them straight to
+        // MainActivity.setIslandMapFracs.
         String bridge = read(
                 "app/src/main/java/com/cartracker/app/MapBridge.java");
         check(bridge.contains("private final MainActivity activity"),
                 "bridge keeps the activity reference");
-        check(bridge.contains("setIslandMapFracs"),
-                "bridge exposes setIslandMapFracs");
-        check(bridge.contains("getSeekBarTransparency"),
-                "bridge exposes getSeekBarTransparency");
+        String container = read(
+                "app/src/main/java/com/cartracker/app/NativeMapContainer.java");
+        check(container.contains("void onIslandFracs("),
+                "container reports island fracs");
+        check(java.contains("liveMapContainer.setListener"),
+                "activity wires the container listener");
 
         // (v1.10.37) the expanded island has its own EQ bars:
         // the pill bars live in the collapsed row, so the
@@ -198,9 +202,9 @@ public class LayoutGuardTest {
         check(ldItem.contains("android:id=\"@+id/cardStyleCheck\""),
                 "style card has a selected checkmark");
         String bridge2 = read(
-                "app/src/main/java/com/cartracker/app/MapBridge.java");
-        check(bridge2.contains("getLightDanceTransparency"),
-                "bridge exposes the light-dance transparency");
+                "app/src/main/java/com/cartracker/app/MainActivity.java");
+        check(bridge2.contains("getLightDanceTransparencyPct"),
+                "activity exposes the light-dance transparency");
 
         System.out.println("LayoutGuardTest OK (" + checks + " checks)");
     }

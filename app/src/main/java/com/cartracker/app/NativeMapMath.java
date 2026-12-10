@@ -1,0 +1,187 @@
+package com.cartracker.app;
+
+/**
+ * Native map math (v1.10.74, native-map branch): pure Web-Mercator
+ * tile math for the native Canvas map that replaces livemap.html /
+ * Leaflet. Every formula is the Leaflet / drive.js formula the page
+ * used, so the native map lands on the same tiles at the same zoom:
+ *
+ * - world pixels at zoom z: 256 * 2^z, x east, y south (screen
+ *   right/down), exactly like Leaflet's CRS.EPSG3857.
+ * - metersPerPixel / destPoint: drive.js (R = 6371008.8), the
+ *   navigation-style follow target (a point ahead of the car along
+ *   its heading, 22% of the viewport height).
+ * - fitZoom: Leaflet fitBounds with pad 0.15 (the detail map's
+ *   bounds.pad(0.15)), clamped to [0, maxZoom].
+ *
+ * Pure Java, no Android classes: covered by NativeMapMathTest.
+ */
+public final class NativeMapMath {
+
+    private NativeMapMath() {}
+
+    /** One tile is 256 px, at every zoom (Leaflet / VectorGrid). */
+    public static final int TILE_PX = 256;
+
+    /** Web-Mercator latitude clamp (Leaflet's max latitude). */
+    public static final double MAX_LAT = 85.05112878;
+
+    /** Earth radius the JS helpers use (drive.js / livemap.html). */
+    public static final double EARTH_R_M = 6371008.8;
+
+    /** Web-Mercator meters per pixel at zoom 0 on the equator. */
+    public static final double MPP_Z0 = 156543.03392;
+
+    /** World size in pixels at zoom z (256 * 2^z). */
+    public static double worldSizePx(double zoom) {
+        return TILE_PX * Math.pow(2.0, zoom);
+    }
+
+    /** Number of tiles per side at integer zoom z (2^z). */
+    public static int tilesPerSide(int zoom) {
+        return 1 << zoom;
+    }
+
+    public static double lonToWorldX(double lon, double zoom) {
+        return (lon + 180.0) / 360.0 * worldSizePx(zoom);
+    }
+
+    public static double latToWorldY(double lat, double zoom) {
+        if (lat > MAX_LAT) lat = MAX_LAT;
+        if (lat < -MAX_LAT) lat = -MAX_LAT;
+        double rad = lat * Math.PI / 180.0;
+        return (1.0 - Math.log(Math.tan(rad) + 1.0 / Math.cos(rad))
+                / Math.PI) / 2.0 * worldSizePx(zoom);
+    }
+
+    public static double worldXToLon(double x, double zoom) {
+        return x / worldSizePx(zoom) * 360.0 - 180.0;
+    }
+
+    public static double worldYToLat(double y, double zoom) {
+        double n = Math.PI * (1.0 - 2.0 * y / worldSizePx(zoom));
+        return 180.0 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    }
+
+    /** Tile column for a longitude at integer zoom (clamped). */
+    public static int lonToTileX(double lon, int zoom) {
+        int n = tilesPerSide(zoom);
+        int x = (int) Math.floor((lon + 180.0) / 360.0 * n);
+        if (x < 0) x = 0;
+        if (x > n - 1) x = n - 1;
+        return x;
+    }
+
+    /** Tile row for a latitude at integer zoom (clamped). */
+    public static int latToTileY(double lat, int zoom) {
+        int n = tilesPerSide(zoom);
+        int y = (int) Math.floor(latToWorldY(lat, zoom) / TILE_PX);
+        if (y < 0) y = 0;
+        if (y > n - 1) y = n - 1;
+        return y;
+    }
+
+    /** Meters per screen pixel at a latitude and zoom (drive.js). */
+    public static double metersPerPixel(double lat, double zoom) {
+        return MPP_Z0 * Math.cos(lat * Math.PI / 180.0)
+                / Math.pow(2.0, zoom);
+    }
+
+    /**
+     * Destination point: [lat, lon] distM meters from (lat, lon)
+     * along bearingDeg (0 = north, 90 = east). drive.js destPoint,
+     * same arithmetic (R = 6371008.8).
+     */
+    public static double[] destPoint(double lat, double lon,
+            double bearingDeg, double distM) {
+        double d = distM / EARTH_R_M;
+        double brng = bearingDeg * Math.PI / 180.0;
+        double lat1 = lat * Math.PI / 180.0;
+        double lon1 = lon * Math.PI / 180.0;
+        double lat2 = Math.asin(Math.sin(lat1) * Math.cos(d)
+                + Math.cos(lat1) * Math.sin(d) * Math.cos(brng));
+        double lon2 = lon1 + Math.atan2(
+                Math.sin(brng) * Math.sin(d) * Math.cos(lat1),
+                Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+        double lon2deg = lon2 * 180.0 / Math.PI;
+        lon2deg = ((lon2deg + 540.0) % 360.0) - 180.0;
+        return new double[] { lat2 * 180.0 / Math.PI, lon2deg };
+    }
+
+    /**
+     * Tile range covering a world-pixel rectangle at integer zoom
+     * z: [x0, x1, y0, y1] inclusive, clamped to the tile grid.
+     * Used for the (possibly heading-rotated) viewport: the caller
+     * passes the bounding box of the rotated corners.
+     */
+    public static int[] tileRange(double minWorldX, double minWorldY,
+            double maxWorldX, double maxWorldY, int zoom) {
+        int n = tilesPerSide(zoom);
+        int x0 = (int) Math.floor(minWorldX / TILE_PX);
+        int x1 = (int) Math.floor(maxWorldX / TILE_PX);
+        int y0 = (int) Math.floor(minWorldY / TILE_PX);
+        int y1 = (int) Math.floor(maxWorldY / TILE_PX);
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > n - 1) x1 = n - 1;
+        if (y1 > n - 1) y1 = n - 1;
+        return new int[] { x0, x1, y0, y1 };
+    }
+
+    /**
+     * Inverse-rotate a screen point (sx, sy) around a pivot
+     * (px, py) by +headingDeg, i.e. back into unrotated content
+     * space. The view draws tiles unrotated and lets the canvas
+     * rotate them by -heading (canvas.rotate(-h)); a screen point
+     * S relates to its content point P as S = M(-h).(P - pivot) +
+     * pivot, so P = M(+h).(S - pivot) + pivot. M is the standard
+     * matrix [cos -sin; sin cos] (positive angle = clockwise on
+     * screen, y down).
+     */
+    public static double[] unrotatePoint(double sx, double sy,
+            double px, double py, double headingDeg) {
+        return rotatePoint(sx, sy, px, py, headingDeg);
+    }
+
+    /** Rotate a point around a pivot by angleDeg (standard matrix,
+     * positive = clockwise on screen). */
+    public static double[] rotatePoint(double sx, double sy,
+            double px, double py, double angleDeg) {
+        double a = angleDeg * Math.PI / 180.0;
+        double dx = sx - px;
+        double dy = sy - py;
+        double cos = Math.cos(a);
+        double sin = Math.sin(a);
+        return new double[] {
+            px + dx * cos - dy * sin,
+            py + dx * sin + dy * cos };
+    }
+
+    /**
+     * Leaflet fitBounds with pad: the zoom (floored, clamped to
+     * [0, maxZoom]) at which the lat/lon bounds, padded by
+     * padFrac on every side, fit inside a view of viewWpx x
+     * viewHpx. The detail map used bounds.pad(0.15).
+     * Returns [zoom, centreLat, centreLon].
+     */
+    public static double[] fitZoom(double minLat, double minLon,
+            double maxLat, double maxLon,
+            double viewWpx, double viewHpx,
+            double padFrac, int maxZoom) {
+        double pad = 1.0 + 2.0 * padFrac;
+        double spanX = (maxLon - minLon) / 360.0 * TILE_PX * pad;
+        double y0 = latToWorldY(maxLat, 0);
+        double y1 = latToWorldY(minLat, 0);
+        double spanY = Math.abs(y1 - y0) * pad;
+        double zx = spanX > 0 ? Math.log(viewWpx / spanX) / Math.log(2.0)
+                : maxZoom;
+        double zy = spanY > 0 ? Math.log(viewHpx / spanY) / Math.log(2.0)
+                : maxZoom;
+        double z = Math.floor(Math.min(zx, zy));
+        if (z < 0) z = 0;
+        if (z > maxZoom) z = maxZoom;
+        double cLat = (minLat + maxLat) / 2.0;
+        double cLon = (minLon + maxLon) / 2.0;
+        return new double[] { z, cLat, cLon };
+    }
+}

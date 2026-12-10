@@ -1,31 +1,20 @@
 package com.cartracker.app;
 
 import android.content.Context;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.InputStream;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Serves the offline map to the WebViews (v1.7.8). The pages fetch
- * tiles from https://tiles.local/{z}/{x}/{y} and the boundary
- * GeoJSON from https://tiles.local/assets/..., and
- * shouldInterceptRequest answers from the .pmtiles file (or the
- * assets) on Chromium's background IO thread — no more Base64 IPC
- * through the JS bridge, no atob(), no JS gunzip on the main
- * thread. Tile bytes come from PmTiles.getZxy (already
- * decompressed, native Java gunzip) and are cached (128 tiles).
- *
- * Only the tiles.local host is intercepted; every other request
- * falls through to the default handler.
+ * Offline tile source (v1.7.8, native-map branch v1.10.74): tile
+ * bytes come from PmTiles.getZxy (already decompressed, native
+ * Java gunzip) and are cached (32 tiles). The WebView half is
+ * gone — the old shouldInterceptRequest / WebViewClient served
+ * https://tiles.local/... to livemap.html and map.html; the
+ * native map calls {@link #tileBytes} directly from its loader
+ * thread instead. Nothing else in this class changed.
  */
 public final class TileServer {
 
@@ -47,45 +36,10 @@ public final class TileServer {
     private static String pmMapId;
     private static final Object pmLock = new Object();
 
-    /** Intercept one URL. Returns null to fall through to the
-     * default handler. Runs on Chromium's IO thread. */
-    public static WebResourceResponse intercept(Context ctx, String url) {
-        if (url == null || !url.startsWith("https://tiles.local/")) {
-            return null;
-        }
-        String path = url.substring("https://tiles.local".length());
-        try {
-            if (path.startsWith("/assets/")) {
-                String asset = path.substring("/assets/".length());
-                if (!asset.equals("provinces.geojson")
-                        && !asset.equals("counties.geojson")) {
-                    return null;
-                }
-                InputStream in = ctx.getAssets().open(asset);
-                return new WebResourceResponse("application/json",
-                        "UTF-8", in);
-            }
-            String[] parts = path.split("/");
-            if (parts.length != 4) return null;
-            int z = Integer.parseInt(parts[1]);
-            int x = Integer.parseInt(parts[2]);
-            int y = Integer.parseInt(parts[3]);
-            byte[] bytes = tileBytes(ctx, z, x, y);
-            // An empty 200 (not a 404): VectorGrid treats a
-            // missing tile as an empty tile either way, and an
-            // empty body keeps the fetch promise fulfilled.
-            if (bytes == null) bytes = new byte[0];
-            Map<String, String> headers = new HashMap<String, String>();
-            headers.put("Access-Control-Allow-Origin", "*");
-            return new WebResourceResponse("application/x-protobuf",
-                    null, 200, "OK", headers,
-                    new ByteArrayInputStream(bytes));
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static byte[] tileBytes(Context ctx, int z, int x, int y) {
+    /** Raw (decompressed) MVT bytes for one tile, or null when the
+     * active map has no such tile. Thread-safe; runs on the native
+     * map loader thread. */
+    public static byte[] tileBytes(Context ctx, int z, int x, int y) {
         String mapId = MapBridge.activeMapId(ctx);
         if (mapId == null || mapId.isEmpty()) return null;
         String key = mapId + "/" + z + "/" + x + "/" + y;
@@ -127,26 +81,5 @@ public final class TileServer {
             pm = null;
         }
         pmMapId = null;
-    }
-
-    /** A WebViewClient that serves tiles.local from the offline
-     * map and runs onPageFinished (if given) when a page loads. */
-    public static WebViewClient client(final Context ctx,
-            final Runnable onPageFinished) {
-        return new WebViewClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(
-                    WebView view, WebResourceRequest request) {
-                WebResourceResponse r =
-                        intercept(ctx, request.getUrl().toString());
-                return r != null ? r
-                        : super.shouldInterceptRequest(view, request);
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (onPageFinished != null) onPageFinished.run();
-            }
-        };
     }
 }

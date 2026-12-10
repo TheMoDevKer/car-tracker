@@ -45,13 +45,12 @@ import java.util.concurrent.Executors;
  *   PlayerRouter.lightDanceLevels via the same bridge the
  *   page used.
  *
- * Wiring (done by the integration agent — this view never
- * touches MainActivity's fields): setFixProvider() with
+ * Wiring (done by MainActivity — this view never touches
+ * its fields): setFixProvider() with
  * () -> liveBridge.getLastFix(), setOnQrClickListener() with
  * MainActivity.showConnectQrDialog(), setOnPanelTapListener()
- * with liveMapView.evaluateJavascript("goPagerPage(1)"). Call
- * start() when the drive tab shows and stop() when it hides
- * (the page started/stopped its timers with the driving mode).
+ * with MainActivity.goPagerPage(1). Call start() when the
+ * drive tab shows and stop() when it hides.
  * Font: the page asked for Tahoma, which Android does not
  * ship — the WebView fell back to sans-serif there, and this
  * view uses the same default sans-serif.
@@ -279,15 +278,14 @@ public class DrivePanelView extends LinearLayout {
         qrClickListener = l;
     }
 
-    /** Panel tap: liveMapView.evaluateJavascript(
-     * "goPagerPage(1)", null). */
+    /** Panel tap: MainActivity.goPagerPage(1). */
     public void setOnPanelTapListener(OnPanelTapListener l) {
         panelTapListener = l;
     }
 
     /** (v1.10.67) Leftward swipe on the panel: exit
-     * driving mode (MainActivity evaluates
-     * setMode('normal') — the same path Back uses). */
+     * driving mode (MainActivity.setDrivingModeUi(false)
+     * — the same path Back uses). */
     public void setOnExitDrivingListener(
             OnExitDrivingListener l) {
         exitDrivingListener = l;

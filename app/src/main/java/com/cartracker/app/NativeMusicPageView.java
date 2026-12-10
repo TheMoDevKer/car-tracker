@@ -3,6 +3,8 @@ package com.cartracker.app;
 import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
+import android.provider.Settings;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.ColorDrawable;
@@ -67,7 +69,7 @@ import java.util.List;
  * - sync dialog: NativeSyncDialog (AlertDialog);
  * - first-run scan: the native non-blocking banner
  *   (indeterminate bar + the one-time message) while
- *   MapBridge.isLocalMusicScanning() is true.
+ *   LocalPlayer.isScanning() is true.
  * The queue list itself is the existing
  * MusicQueueNativeList, re-hosted here in native-layout
  * mode (its container is reparented into #musicQueueArea);
@@ -531,8 +533,7 @@ public class NativeMusicPageView extends FrameLayout {
         srcLocalBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                MapBridge b = activity.getLiveBridge();
-                if (b != null) b.setPlayerSource("local");
+                PlayerRouter.setPlayerSource(activity, "local");
                 clearSearch();
             }
         });
@@ -540,16 +541,14 @@ public class NativeMusicPageView extends FrameLayout {
             @Override
             public void onClick(View v) {
                 if (!v.isEnabled()) return;
-                MapBridge b = activity.getLiveBridge();
-                if (b != null) b.setPlayerSource("carlink");
+                PlayerRouter.setPlayerSource(activity, "carlink");
                 clearSearch();
             }
         });
         srcSyncedBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                MapBridge b = activity.getLiveBridge();
-                if (b != null) b.setPlayerSource("synced");
+                PlayerRouter.setPlayerSource(activity, "synced");
                 clearSearch();
             }
         });
@@ -589,8 +588,13 @@ public class NativeMusicPageView extends FrameLayout {
         accessBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                MapBridge b = activity.getLiveBridge();
-                if (b != null) b.openMusicListenerSettings();
+                try {
+                    Intent i = new Intent(
+                            Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(i);
+                } catch (Exception ignored) {
+                }
             }
         });
         storageBtn.setOnClickListener(new OnClickListener() {
@@ -635,9 +639,7 @@ public class NativeMusicPageView extends FrameLayout {
                         if (ScrubSeekThrottle.shouldSendLiveSeek(
                                 now, lastLiveSeekMs)) {
                             lastLiveSeekMs = now;
-                            MapBridge b =
-                                    activity.getLiveBridge();
-                            if (b != null) b.playerSeek(ms);
+                            PlayerRouter.seek(activity, ms);
                         }
                     }
 
@@ -670,15 +672,18 @@ public class NativeMusicPageView extends FrameLayout {
                         if (linkDuration <= 0 || !linkCanSeek) {
                             return;
                         }
-                        MapBridge b = activity.getLiveBridge();
-                        if (b != null) b.playerSeek(ms);
+                        PlayerRouter.seek(activity, ms);
                     }
                 });
     }
 
     private void command(int cmd) {
         MapBridge b = activity.getLiveBridge();
-        if (b != null) b.playerCommand(cmd);
+        if (b != null && b.needsStorageDialog()) {
+            b.showStoragePermissionDialog();
+            return;
+        }
+        PlayerRouter.command(activity, cmd);
         // The page re-polled 300 ms after a press.
         handler.postDelayed(new Runnable() {
             @Override
@@ -886,11 +891,9 @@ public class NativeMusicPageView extends FrameLayout {
     /** One state poll (the page's pollPlayer + the scan
      * banner + the queue header, on the same 1 s tick). */
     private void pollPlayer() {
-        MapBridge b = activity.getLiveBridge();
-        if (b == null) return;
         JSONObject st;
         try {
-            st = new JSONObject(b.getPlayerState());
+            st = new JSONObject(PlayerRouter.stateJson(activity));
         } catch (Exception ignored) {
             return;
         }
@@ -902,7 +905,7 @@ public class NativeMusicPageView extends FrameLayout {
         boolean connected = st.optBoolean("connected", false);
         boolean listenerEnabled = false;
         try {
-            listenerEnabled = b.isMusicListenerEnabled();
+            listenerEnabled = MusicListenerService.isEnabled(activity);
         } catch (Exception ignored) {
         }
         String title = st.optString("title", "");
@@ -928,7 +931,7 @@ public class NativeMusicPageView extends FrameLayout {
         // 30%): the same slider drives the native mini
         // bar and the page bar.
         try {
-            int pct = b.getSeekBarTransparency();
+            int pct = MainActivity.getSeekBarTransparencyPct(activity);
             progressRow.setAlpha(1f - pct / 100f);
         } catch (Exception ignored) {
         }
@@ -939,7 +942,8 @@ public class NativeMusicPageView extends FrameLayout {
         if ("local".equals(prefSource) && localTracks == -1) {
             if (!storageDialogShownThisVisit) {
                 storageDialogShownThisVisit = true;
-                b.showStoragePermissionDialog();
+                MapBridge b2 = activity.getLiveBridge();
+                if (b2 != null) b2.showStoragePermissionDialog();
             }
         } else {
             storageDialogShownThisVisit = false;
@@ -956,7 +960,9 @@ public class NativeMusicPageView extends FrameLayout {
         // sync runs (the page's getSyncProgress check).
         boolean syncRunning = false;
         try {
-            JSONObject sp = new JSONObject(b.getSyncProgress());
+            MapBridge b3 = activity.getLiveBridge();
+            JSONObject sp = new JSONObject(
+                    b3 == null ? "{}" : b3.getSyncProgress());
             String s = sp.optString("state", "");
             syncRunning = "transferring".equals(s)
                     || "waiting_list".equals(s)
@@ -1044,7 +1050,7 @@ public class NativeMusicPageView extends FrameLayout {
             artView.setVisibility(GONE);
             String art = "";
             try {
-                art = b.getPlayerArt();
+                art = PlayerRouter.artBase64(activity);
             } catch (Exception ignored) {
             }
             Bitmap coverBm = null;
@@ -1067,7 +1073,7 @@ public class NativeMusicPageView extends FrameLayout {
         // First-run / manual local-scan wait banner.
         boolean scanning = false;
         try {
-            scanning = b.isLocalMusicScanning();
+            scanning = LocalPlayer.get(activity).isScanning();
         } catch (Exception ignored) {
         }
         scanBanner.setVisibility(scanning ? VISIBLE : GONE);

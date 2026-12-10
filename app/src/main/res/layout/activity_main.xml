@@ -129,17 +129,15 @@
 
                 <!-- The speed chart floats over the bottom of the
                      map (v1.7.0): its background is translucent, so
-                     the route stays visible behind it. -->
+                     the route stays visible behind it. The native
+                     detail map view is added here in code
+                     (v1.10.74, native-map branch). -->
                 <FrameLayout
+                    android:id="@+id/detailMapHolder"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
                     android:layout_marginTop="8dp">
-
-                    <WebView
-                        android:id="@+id/detailMapWeb"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent" />
 
                     <com.cartracker.app.SpeedChartView
                         android:id="@+id/detailSpeedChart"
@@ -576,26 +574,21 @@
             </LinearLayout>
         </ScrollView>
 
-        <!-- Live map tab. -->
+        <!-- Live map tab. The native map container is added
+             here in code (v1.10.74, native-map branch) and
+             moved to the drive tab when driving. -->
         <FrameLayout
             android:id="@+id/mapTab"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:visibility="gone">
+            android:visibility="gone" />
 
-            <WebView
-                android:id="@+id/liveMapWeb"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-        </FrameLayout>
-
-        <!-- Driving tab: the same shared live-map WebView, moved
-             here when the driving tab is active (v1.8.0).
+        <!-- Driving tab: the same shared native map container,
+             moved here when the driving tab is active (v1.8.0).
              (v1.10.67) dark background, like the native panel:
-             the root background is near-white (#F1F5F9) and
-             the WebView's bare body is white, so any gap in
-             this tab showed white (half the info panel stayed
-             white). -->
+             the root background is near-white (#F1F5F9), so any
+             gap in this tab showed white (half the info panel
+             stayed white). -->
         <FrameLayout
             android:id="@+id/driveTab"
             android:layout_width="match_parent"
@@ -604,13 +597,10 @@
             android:visibility="gone" />
 
         <!-- (v1.10.58) Native recycling queue list: a
-             RecyclerView overlaying the WebView exactly where the
-             music page's #musicQueueList sits (rect reported
-             by the page, see MusicQueueNativeList). It sits
-             above the WebView but BELOW the island/dismiss
-             layer, so the island always stays on top. GONE
-             until the page reports a valid rect; the HTML
-             list is the fallback. -->
+             RecyclerView hosted inside the native music page
+             (v1.10.65: native layout, no page rect). It sits
+             BELOW the island/dismiss layer, so the island
+             always stays on top. -->
         <FrameLayout
             android:id="@+id/musicQueueNative"
             android:layout_width="wrap_content"

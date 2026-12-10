@@ -77,13 +77,17 @@ public class NativeRewriteGuardTest {
     public static void main(String[] args) throws Exception {
         String main = java("MainActivity.java");
         String bridge = java("MapBridge.java");
-        String html = read(
-                "app/src/main/assets/livemap.html");
+        // (v1.10.74, native-map branch) livemap.html is
+        // DELETED — the native map owns the page now. The
+        // checks below assert the file is gone instead of
+        // reading it.
+        String container = java("NativeMapContainer.java");
         String layout = read(
                 "app/src/main/res/layout/native_music_page.xml");
         String page = java("NativeMusicPageView.java");
         String dialog = java("NativeSyncDialog.java");
         String panel = java("DrivePanelView.java");
+        String mapView = java("NativeMapView.java");
         String list = java("MusicQueueNativeList.java");
         String router = java("PlayerRouter.java");
         String sort = java("MusicSort.java");
@@ -111,7 +115,7 @@ public class NativeRewriteGuardTest {
                 "panel QR opens the connect dialog");
         check(main.contains("drivePanelView.setOnPanelTapListener("),
                 "panel tap wired");
-        check(main.contains("\"goPagerPage(1)\""),
+        check(main.contains("goPagerPage(1)"),
                 "panel tap opens the music page");
         check(main.contains("private void onDriveTabActive(boolean active)"),
                 "drive-tab active helper exists");
@@ -187,18 +191,16 @@ public class NativeRewriteGuardTest {
                 "music page handles the swipe-back itself");
         check(page.contains("goPagerPage(0)"),
                 "swipe-back returns to the map page");
-        check(page.contains("b.playerCommand("),
-                "transport goes through the bridge");
-        check(page.contains("b.playerSeek("),
-                "seek goes through the bridge");
+        check(page.contains("PlayerRouter.command(activity, cmd)"),
+                "transport goes through PlayerRouter directly");
+        check(page.contains("PlayerRouter.seek(activity, ms)"),
+                "seek goes through PlayerRouter directly");
         check(page.contains("ScrubSeekThrottle.shouldSendLiveSeek"),
                 "live seek throttled to 150 ms");
-        check(page.contains("b.setPlayerSource("),
-                "source switch goes through the bridge");
-        check(page.contains("b.isLocalMusicScanning()"),
-                "scan banner reads the bridge");
-        check(page.contains("isLocalMusicScanning"),
-                "scan banner wired");
+        check(page.contains("PlayerRouter.setPlayerSource(activity,"),
+                "source switch goes through PlayerRouter directly");
+        check(page.contains("LocalPlayer.get(activity).isScanning()"),
+                "scan banner reads LocalPlayer directly");
         check(page.contains("MusicSort.set("),
                 "sort applies through MusicSort");
         check(page.contains("MusicSort.appliesToSource"),
@@ -207,7 +209,8 @@ public class NativeRewriteGuardTest {
                 "sort dialog exists");
         check(page.contains("showNativeSyncDialog"),
                 "sync button opens the native dialog");
-        check(page.contains("b.openMusicListenerSettings()"),
+        check(page.contains(
+                "Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"),
                 "access button opens the listener settings");
         check(page.contains("b.requestStoragePermission()"),
                 "storage button requests the permission");
@@ -273,13 +276,13 @@ public class NativeRewriteGuardTest {
         check(layout.contains("android:id=\"@+id/musicStorageBtn\""),
                 "layout: storage button");
 
-        // ---- Bridge: the native page is notified ----
-        check(bridge.contains("setMusicPageVisible"),
-                "bridge exposes setMusicPageVisible");
-        check(bridge.contains("@JavascriptInterface"),
-                "bridge methods are JS-exposed");
-        check(bridge.contains("activity.setMusicPageVisible(visible)"),
-                "bridge forwards the pager state to the activity");
+        // ---- Pager state: the native container notifies the
+        // activity (v1.10.74, native-map branch) — no JS
+        // bridge is involved anymore.
+        check(container.contains("onRequestMusicPage"),
+                "container reports music-page requests");
+        check(main.contains("liveMapContainer.setMusicPageVisible(visible)"),
+                "activity forwards the pager state to the container");
 
         // ---- Sync dialog (native) ----
         check(dialog.contains("SyncDialogModel"),
@@ -340,44 +343,28 @@ public class NativeRewriteGuardTest {
         check(router.contains("MUSIC_ACTIVE_CACHE.put(v)"),
                 "music-active cache is written after the call");
 
-        // ---- livemap.html: music/panel HTML DELETED (v1.10.69) ----
-        // The map + pager skeleton stay; the pager still
-        // notifies the native music page on page change.
-        // Everything the native views replaced is gone:
-        // no panel markup/CSS/JS, no music page content,
-        // no sync dialog, no queue render, no light-dance
-        // painter, no street marquee, no scan banner, no
-        // native-active flag and no rect report.
-        check(!html.contains("dp.style.display = 'none'"),
-                "no HTML panel hide (panel deleted)");
-        check(!html.contains("function setNativeMusicActive(a)"),
-                "native-music flag setter deleted");
-        check(html.contains("Android.setMusicPageVisible(p === 1)"),
-                "pager notifies the native side on page change");
-        check(!html.contains("if (typeof nativeMusicActive !== 'undefined'"),
-                "no HTML music-poll gate left");
-        check(!html.contains("id=\"drivePanel\""),
-                "HTML drive panel markup deleted");
-        check(html.contains("id=\"musicPage\""),
-                "music page skeleton kept (empty pager page)");
-        check(!html.contains("id=\"syncDialog\""),
-                "HTML sync dialog markup deleted");
-        check(!html.contains("function setNativeQueueActive(active)"),
-                "queue activation function deleted");
-        check(!html.contains("function reportQueueRect"),
-                "rect report function deleted");
-        check(!html.contains("function renderQueue"),
-                "HTML queue render deleted");
-        check(!html.contains("function ldPaint()"),
-                "light-dance painter deleted");
-        check(!html.contains("function updateStreetMarquee()"),
-                "street marquee deleted");
-        check(!html.contains("id=\"musicScanProgress\""),
-                "HTML scan banner deleted");
+        // ---- livemap.html: music/panel HTML DELETED (v1.10.69),
+        // and the whole map page DELETED (v1.10.74,
+        // native-map branch) ---- The native map container
+        // owns the pager state now: MainActivity flips it
+        // through setMusicPageVisible, the container mirrors
+        // it to the dots/handle.
+        check(!new java.io.File(
+                "app/src/main/assets/livemap.html").exists(),
+                "livemap.html deleted (native map)");
+        check(!new java.io.File(
+                "app/src/main/assets/map.html").exists(),
+                "map.html deleted (native detail map)");
+        check(container.contains(
+                "public void setMusicPageVisible"),
+                "container mirrors the music-page state");
+        check(main.contains(
+                "liveMapContainer.setMusicPageVisible"),
+                "activity notifies the container on page change");
 
         // ---- v1.10.66 fixes (four user-reported bugs) ----
         // Bug 1 — white panel / bug 4 — vanishing list:
-        // the shared WebView is re-appended as the last
+        // the shared container is re-appended as the last
         // child of driveTab on every tab move, so the
         // native views must stay above it.
         check(main.contains("drivePanelView.bringToFront()"),
@@ -455,7 +442,7 @@ public class NativeRewriteGuardTest {
         // The panel's leftward swipe exits driving mode
         // natively (the page's old mode swipe, restored):
         // 60 dp, dominant over vertical, once per touch,
-        // wired to setMode('normal') like Back.
+        // wired to setDrivingModeUi(false) like Back.
         check(panel.contains("OnExitDrivingListener"),
                 "67: panel has an exit-driving listener");
         check(panel.contains("EXIT_SWIPE_MIN_DP = 60f"),
@@ -464,8 +451,8 @@ public class NativeRewriteGuardTest {
                 "67: panel exit listener is settable");
         check(main.contains("setOnExitDrivingListener("),
                 "67: panel exit is wired in MainActivity");
-        check(main.contains("\"setMode('normal')\""),
-                "67: panel exit calls setMode('normal')");
+        check(main.contains("setDrivingModeUi(false)"),
+                "67: panel exit calls setDrivingModeUi(false)");
         // Bug 2 — square transport buttons: v1.10.67 made
         // them fully circular and bigger (play 96 dp,
         // next/prev 80 dp, fitCenter + padding); the user
@@ -510,9 +497,11 @@ public class NativeRewriteGuardTest {
         check(activityLayout.contains(
                 "android:background=\"#0F172A\""),
                 "67: drive tab background is dark");
-        check(main.contains(
-                "liveMapView.setBackgroundColor(0xFF0F172A);"),
-                "67: WebView background is dark");
+        // (v1.10.74) no WebView left to paint: the native
+        // map view paints its own paper background.
+        check(mapView.contains(
+                "setBackgroundColor(NativeMapTiles.MAP_BG)"),
+                "67: native map view paints its background");
         check(panel.indexOf("bringToFront();")
                         < panel.indexOf("if (running) return;"),
                 "67: panel brings to front before the running check");
@@ -569,8 +558,8 @@ public class NativeRewriteGuardTest {
         // exits (Back + the native panel left-swipe) stay.
         check(panel.contains("OnExitDrivingListener"),
                 "68: panel exit-driving swipe is kept");
-        check(main.contains("\"setMode('normal')\""),
-                "68: panel exit still calls setMode('normal')");
+        check(main.contains("setDrivingModeUi(false)"),
+                "68: panel exit still calls setDrivingModeUi(false)");
 
         // ---- v1.10.69: HTML music/panel deleted + panel geometry ----
         // Bug 1 (two players): the HTML player is gone (see the

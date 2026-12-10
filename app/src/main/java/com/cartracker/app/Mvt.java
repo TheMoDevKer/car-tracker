@@ -27,6 +27,13 @@ public final class Mvt {
         /** Decoded tile coords, flat [x0, y0, x1, y1, ...]. */
         public int[] xs;
         public int[] ys;
+        /** Sub-path starts (v1.10.74, native-map branch): indices
+         * into xs/ys where a MoveTo command begins a new ring or
+         * line part. MVT polygons carry several rings (outer +
+         * holes, MultiPolygon parts) in one flat array; without
+         * these the rasteriser would draw connecting lines
+         * between rings. Empty when the geometry has one part. */
+        public int[] sub;
         /** Raw tag indices + the layer's key/value tables, kept
          * until the layer is fully read (keys/values may arrive
          * after features in the stream). */
@@ -183,6 +190,7 @@ public final class Mvt {
                 int[][] coords = decodeGeom(g);
                 f.xs = coords[0];
                 f.ys = coords[1];
+                f.sub = coords[2];
             } else {
                 pbf.skip(wt);
             }
@@ -195,10 +203,15 @@ public final class Mvt {
     }
 
     /** Geometry commands: MoveTo (1) / LineTo (2) only — same as
-     * street.js (ClosePath carries no params and is ignored). */
+     * street.js (ClosePath carries no params and is ignored).
+     * Returns [xs, ys, subStarts]: subStarts lists the index of
+     * the first point of every MoveTo command, so the caller can
+     * split rings / line parts (a polygon ring's coords are
+     * already closed in the data — last point == first point). */
     private static int[][] decodeGeom(long[] geom) {
         List<Integer> xs = new ArrayList<Integer>();
         List<Integer> ys = new ArrayList<Integer>();
+        List<Integer> subs = new ArrayList<Integer>();
         int x = 0;
         int y = 0;
         int i = 0;
@@ -207,6 +220,7 @@ public final class Mvt {
             int id = (int) (cmd & 0x7);
             int count = (int) (cmd >> 3);
             if (id == 1 || id == 2) {
+                if (id == 1) subs.add(Integer.valueOf(xs.size()));
                 for (int j = 0; j < count && i + 1 < geom.length; j++) {
                     x += zz(geom[i++]);
                     y += zz(geom[i++]);
@@ -221,7 +235,11 @@ public final class Mvt {
             xa[k] = xs.get(k).intValue();
             ya[k] = ys.get(k).intValue();
         }
-        return new int[][]{xa, ya};
+        int[] sa = new int[subs.size()];
+        for (int k = 0; k < sa.length; k++) {
+            sa[k] = subs.get(k).intValue();
+        }
+        return new int[][]{xa, ya, sa};
     }
 
     private static int zz(long n) {

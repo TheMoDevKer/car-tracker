@@ -27,10 +27,6 @@ import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
 import android.widget.ImageButton;
 import android.widget.ImageView;
-import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -54,6 +50,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -466,23 +463,18 @@ public class MainActivity extends Activity {
     };
     /** True while the live map page is in driving mode. */
     private boolean drivingMode;
-    private WebView liveMapView;
+    /** (v1.10.74, native-map branch) The native map container —
+     * one NativeMapView + its chrome, shared by the normal-map
+     * tab and the driving tab (v1.8.0). The old shared WebView
+     * is gone: moving a View between parents keeps it alive,
+     * so no reload and no lost position. */
+    private NativeMapContainer liveMapContainer;
     private MapBridge liveBridge;
-    /** True once livemap.html has finished loading. Until then
-     * a mode request is kept in pendingLiveMode (v1.8.0). */
-    private boolean liveMapLoaded;
-    private String pendingLiveMode;
-    /** (v1.10.55) the sync notification's tap action opens
-     * the music page: kept here until livemap.html has
-     * finished loading, like pendingLiveMode. */
-    private boolean pendingMusicPage;
     /** Inline trip detail (inside the trips tab): the route on
      * the map with the speed chart below it. */
     private View tripsListContainer;
     private View tripDetailContainer;
-    private WebView detailMapView;
-    private MapBridge detailBridge;
-    private boolean detailPageReady;
+    private NativeMapView detailMapView;
     private TextView detailHeader;
     private TextView detailMapStatus;
     private SpeedChartView detailChart;
@@ -533,10 +525,7 @@ public class MainActivity extends Activity {
     }
 
     /** Open the music page when the sync notification was
-     * tapped (MusicSyncService.EXTRA_OPEN_MUSIC_PAGE).
-     * The drive tab + page load are async, so a request
-     * that arrives before livemap.html is ready is kept
-     * in pendingMusicPage for onPageFinished. */
+     * tapped (MusicSyncService.EXTRA_OPEN_MUSIC_PAGE). */
     private void handleMusicPageIntent(Intent intent) {
         if (intent == null
                 || !intent.getBooleanExtra(
@@ -549,12 +538,7 @@ public class MainActivity extends Activity {
 
     private void openMusicPage() {
         showTab(TAB_DRIVE);
-        if (liveMapLoaded && liveMapView != null) {
-            liveMapView.evaluateJavascript(
-                    "openMusicPage()", null);
-        } else {
-            pendingMusicPage = true;
-        }
+        setMusicPageVisible(true);
     }
 
     // ---------- PIN (trips only, v1.7.0) ----------
@@ -818,10 +802,7 @@ public class MainActivity extends Activity {
                 new DrivePanelView.OnPanelTapListener() {
                     @Override
                     public void onPanelTap() {
-                        if (liveMapView != null) {
-                            liveMapView.evaluateJavascript(
-                                    "goPagerPage(1)", null);
-                        }
+                        goPagerPage(1);
                     }
                 });
         // (v1.10.67) Leftward swipe on the native panel
@@ -834,10 +815,7 @@ public class MainActivity extends Activity {
                 new DrivePanelView.OnExitDrivingListener() {
                     @Override
                     public void onExitDriving() {
-                        if (liveMapView != null) {
-                            liveMapView.evaluateJavascript(
-                                    "setMode('normal')", null);
-                        }
+                        setDrivingModeUi(false);
                     }
                 });
         drivePanelView.setVisibility(View.GONE);
@@ -991,12 +969,16 @@ public class MainActivity extends Activity {
         detailChart.setListener(new SpeedChartView.OnRangeSelectedListener() {
             @Override
             public void onRangeSelected(int firstIndex, int lastIndex) {
-                runDetailJs("highlightRange(" + firstIndex + "," + lastIndex + ")");
+                if (detailMapView != null) {
+                    detailMapView.highlightRange(firstIndex, lastIndex);
+                }
             }
 
             @Override
             public void onRangeCleared() {
-                runDetailJs("highlightRange(-1,-1)");
+                if (detailMapView != null) {
+                    detailMapView.highlightRange(-1, -1);
+                }
             }
         });
         // (v1.10.13) the app opens on the driving tab by default.
@@ -1081,17 +1063,8 @@ public class MainActivity extends Activity {
         if (driveTab != null) driveTab.setVisibility(
                 tab == TAB_DRIVE ? View.VISIBLE : View.GONE);
         boolean liveTab = tab == TAB_MAP || tab == TAB_DRIVE;
-        if (liveMapView != null) {
-            if (liveTab) liveMapView.onResume();
-            else liveMapView.onPause();
-        }
-        if (detailMapView != null) {
-            if (tab == TAB_TRIPS && tripDetailContainer != null
-                    && tripDetailContainer.getVisibility() == View.VISIBLE) {
-                detailMapView.onResume();
-            } else {
-                detailMapView.onPause();
-            }
+        if (liveMapContainer != null) {
+            liveMapContainer.getMapView().setActive(liveTab);
         }
         if (liveTab) {
             setupLiveMap();
@@ -1124,115 +1097,105 @@ public class MainActivity extends Activity {
         styleTabButtons();
     }
 
-    /** The live map is ONE WebView shared by the normal-map tab
-     * and the driving tab (v1.8.0) — a second Leaflet page would
+    /** The live map is ONE native view shared by the normal-map
+     * tab and the driving tab (v1.8.0) — a second map would
      * double the tiles, GPS listeners and RAM on the head unit.
-     * Moving a WebView between parents keeps its page alive, so
-     * no reload and no lost position. */
+     * Moving a View between parents keeps it alive, so no
+     * reload and no lost position. In the drive tab the
+     * container takes the LEFT 75% (the music page width);
+     * the native panel keeps the right 25%. */
     private void moveLiveMapTo(int tab) {
-        if (liveMapView == null) return;
+        if (liveMapContainer == null) return;
         View target = tab == TAB_DRIVE ? driveTab : mapTab;
         if (target == null) return;
-        if (liveMapView.getParent() != target) {
-            ViewGroup parent = (ViewGroup) liveMapView.getParent();
-            if (parent != null) parent.removeView(liveMapView);
-            ((ViewGroup) target).addView(liveMapView,
-                    new ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT));
+        int w = currentWindowWidthPx();
+        int panelW = w * 25 / 100;
+        int musicW = w - panelW;
+        ViewGroup.LayoutParams lp;
+        if (tab == TAB_DRIVE) {
+            lp = new FrameLayout.LayoutParams(musicW,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.view.Gravity.LEFT);
+        } else {
+            lp = new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
         }
-        // (v1.10.66) The shared WebView is re-appended as
-        // the LAST child of driveTab on every tab move, so
-        // after a map↔drive round-trip it sat ON TOP of
-        // the native panel and the native music page —
-        // the music page was invisible and untouchable
-        // (the white panel / vanishing list). The native
-        // views must always stay above it.
+        if (liveMapContainer.getParent() != target) {
+            ViewGroup parent = (ViewGroup) liveMapContainer.getParent();
+            if (parent != null) parent.removeView(liveMapContainer);
+            ((ViewGroup) target).addView(liveMapContainer, lp);
+        } else {
+            liveMapContainer.setLayoutParams(lp);
+        }
+        // (v1.10.66) The shared map is re-appended as the LAST
+        // child of driveTab on every tab move, so after a
+        // map<->drive round-trip it sat ON TOP of the native
+        // panel and the native music page — the music page was
+        // invisible and untouchable (the white panel /
+        // vanishing list). The native views must always stay
+        // above it.
         if (drivePanelView != null) drivePanelView.bringToFront();
         if (nativeMusicPageView != null) {
             nativeMusicPageView.bringToFront();
         }
     }
 
-    /** Tell the page which mode its tab wants. Before the page
-     * has loaded, remember it for onPageFinished. */
+    /** Tell the native map which mode its tab wants. The view
+     * applies it at once — there is no page load to wait for. */
     private void applyLiveMode(int tab) {
-        String mode = tab == TAB_DRIVE ? "driving" : "normal";
-        if (liveMapLoaded && liveMapView != null) {
-            liveMapView.evaluateJavascript("setMode('" + mode + "')", null);
-        } else {
-            pendingLiveMode = mode;
-        }
+        int mode = tab == TAB_DRIVE ? NativeMapView.MODE_DRIVING
+                : NativeMapView.MODE_NORMAL;
+        if (liveMapContainer != null) liveMapContainer.setMode(mode);
     }
 
-    /** Live map tab: the WebView is created on first open and
-     * paused while another tab is showing, so it costs nothing
-     * when the user is not looking at it. */
+    /** Live map tab: the native map container is created on
+     * first open and costs nothing while another tab is
+     * showing (its GPS poll stops — see setActive). */
     private void setupLiveMap() {
-        if (liveMapView != null) {
-            liveMapView.setVisibility(View.VISIBLE);
-            return;
-        }
-        liveMapView = (WebView) findViewById(R.id.liveMapWeb);
-        // (v1.10.67) The WebView's own background is white,
-        // and in driving mode the HTML drive panel is
-        // display:none, so the right strip of the page is
-        // bare white body behind the native panel — any gap
-        // shows white (half the info panel stayed white).
-        // Paint it the panel dark instead; the page content
-        // (map tiles, panel) paints over it wherever it
-        // draws, so the map looks unchanged.
-        liveMapView.setBackgroundColor(0xFF0F172A);
-        WebSettings ws = liveMapView.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setAllowFileAccess(true);
-        ws.setAllowFileAccessFromFileURLs(true);
-        ws.setAllowUniversalAccessFromFileURLs(true);
-        ws.setBuiltInZoomControls(false);
-        liveMapView.setWebChromeClient(new WebChromeClient());
-        // v1.7.8: tiles come from TileServer (shouldInterceptRequest),
-        // and the page reports driving mode so the tab bar hides.
-        liveBridge = new MapBridge(this,
-                new MapBridge.ErrorListener() {
+        if (liveMapContainer != null) return;
+        liveBridge = new MapBridge(this);
+        liveMapContainer = new NativeMapContainer(this);
+        liveMapContainer.setFixProvider(
+                new NativeMapView.FixProvider() {
                     @Override
-                    public void onMapError(final String msg) {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                Toast.makeText(MainActivity.this, msg,
-                                        Toast.LENGTH_SHORT).show();
-                            }
-                        });
-                    }
-                },
-                new MapBridge.DrivingModeListener() {
-                    @Override
-                    public void onDrivingMode(boolean driving) {
-                        setDrivingModeUi(driving);
+                    public String getFix() {
+                        return liveBridge != null
+                                ? liveBridge.getLastFix() : "";
                     }
                 });
-        liveMapView.addJavascriptInterface(liveBridge, "Android");
-        liveMapView.setWebViewClient(TileServer.client(this, new Runnable() {
-            @Override
-            public void run() {
-                liveMapLoaded = true;
-                if (pendingLiveMode != null && liveMapView != null) {
-                    String mode = pendingLiveMode;
-                    pendingLiveMode = null;
-                    liveMapView.evaluateJavascript(
-                            "setMode('" + mode + "')", null);
-                }
-                if (pendingMusicPage && liveMapView != null) {
-                    pendingMusicPage = false;
-                    liveMapView.evaluateJavascript(
-                            "openMusicPage()", null);
-                }
-            }
-        }));
-        liveMapView.loadUrl("file:///android_asset/livemap.html");
-        liveMapView.setVisibility(View.VISIBLE);
-        liveMapView.onResume();
+        liveMapContainer.setListener(
+                new NativeMapContainer.Listener() {
+                    @Override
+                    public void onRequestMusicPage() {
+                        setMusicPageVisible(true);
+                    }
+
+                    @Override
+                    public void onRequestMapPage() {
+                        setMusicPageVisible(false);
+                    }
+
+                    @Override
+                    public void onModeSwipe(String mode) {
+                        setDrivingModeUi("driving".equals(mode));
+                    }
+
+                    @Override
+                    public void onIslandFracs(double centerFrac,
+                            double rightFrac) {
+                        setIslandMapFracs(centerFrac, rightFrac);
+                    }
+
+                    @Override
+                    public void onBaseChanged(int base) {
+                        // The container refreshes its own layers
+                        // panel; nothing else to do.
+                    }
+                });
+        liveMapContainer.getMapView().setOfflineInfo(
+                liveBridge.hasOfflineMap(),
+                liveBridge.getOfflineMaxZoom());
     }
 
     /** System Back: exit driving mode first (v1.7.8 — the tab
@@ -1241,17 +1204,8 @@ public class MainActivity extends Activity {
      * map tab, then leave the app. */
     @Override
     public void onBackPressed() {
-        if (drivingMode && liveMapView != null) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        liveMapView.evaluateJavascript(
-                                "setMode('normal')", null);
-                    } catch (Exception ignored) {
-                    }
-                }
-            });
+        if (drivingMode) {
+            setDrivingModeUi(false);
             return;
         }
         if (tripDetailContainer != null
@@ -1641,50 +1595,31 @@ public class MainActivity extends Activity {
 
     private void closeTripDetail() {
         detailTripId = -1;
-        if (detailMapView != null) detailMapView.onPause();
         if (tripDetailContainer != null) tripDetailContainer.setVisibility(View.GONE);
         if (tripsListContainer != null) tripsListContainer.setVisibility(View.VISIBLE);
         refresh();
     }
 
+    /** Trip detail map: a second native map view (detail mode —
+     * route overlay, no live GPS) in the detail container. */
     private void setupDetailMap() {
         if (detailMapView != null) {
-            detailMapView.onResume();
-            if (detailPageReady) showRouteOnDetailMap();
+            showRouteOnDetailMap();
             return;
         }
-        detailMapView = (WebView) findViewById(R.id.detailMapWeb);
-        WebSettings ws = detailMapView.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setAllowFileAccess(true);
-        ws.setAllowFileAccessFromFileURLs(true);
-        ws.setAllowUniversalAccessFromFileURLs(true);
-        ws.setBuiltInZoomControls(false);
-        detailMapView.setWebChromeClient(new WebChromeClient());
-        // v1.7.8: tiles come from TileServer (shouldInterceptRequest).
-        detailBridge = new MapBridge(this,
-                new MapBridge.ErrorListener() {
-                    @Override
-                    public void onMapError(final String msg) {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (detailMapStatus != null) detailMapStatus.setText(msg);
-                            }
-                        });
-                    }
-                });
-        detailMapView.addJavascriptInterface(detailBridge, "Android");
-        detailMapView.setWebViewClient(TileServer.client(this,
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        detailPageReady = true;
-                        showRouteOnDetailMap();
-                    }
-                }));
-        detailMapView.loadUrl("file:///android_asset/map.html");
+        detailMapView = new NativeMapView(this);
+        detailMapView.setMode(NativeMapView.MODE_DETAIL);
+        detailMapView.setOfflineInfo(liveBridge != null
+                && liveBridge.hasOfflineMap(),
+                liveBridge != null ? liveBridge.getOfflineMaxZoom() : 14);
+        ViewGroup holder = (ViewGroup) findViewById(R.id.detailMapHolder);
+        if (holder != null) {
+            holder.addView(detailMapView, 0,
+                    new ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        showRouteOnDetailMap();
     }
 
     private void computeDetailMaxIdx() {
@@ -1748,40 +1683,13 @@ public class MainActivity extends Activity {
     }
 
     private void showRouteOnDetailMap() {
-        if (!detailPageReady || detailCleanPoints == null) return;
-        StringBuilder json = new StringBuilder(detailCleanPoints.size() * 48 + 16);
-        json.append('[');
+        if (detailMapView == null || detailCleanPoints == null) return;
+        List<double[]> pts = new ArrayList<double[]>();
         for (int i = 0; i < detailCleanPoints.size(); i++) {
             TrackMath.Point p = detailCleanPoints.get(i);
-            if (i > 0) json.append(',');
-            json.append('[').append(p.lat).append(',').append(p.lon)
-                    .append(',').append(p.t).append(',')
-                    .append(String.format(java.util.Locale.US, "%.1f", Math.max(0, p.speed)))
-                    .append(']');
+            pts.add(new double[] { p.lat, p.lon });
         }
-        json.append(']');
-        StringBuilder breaks = new StringBuilder();
-        breaks.append('[');
-        for (int i = 0; i < detailSegStarts.size(); i++) {
-            if (i > 0) breaks.append(',');
-            breaks.append(detailSegStarts.get(i));
-        }
-        breaks.append(']');
-        // The JSON holds only numbers, so it is safe to inline.
-        runDetailJs("showRoute('" + json.toString() + "', " + detailMaxIdx + ", " + breaks.toString() + ")");
-    }
-
-    private void runDetailJs(final String js) {
-        if (detailMapView == null) return;
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    detailMapView.evaluateJavascript(js, null);
-                } catch (Exception ignored) {
-                }
-            }
-        });
+        detailMapView.setRoute(pts, detailSegStarts, detailMaxIdx);
     }
 
     // ---------- Mini-player (v1.10.0): Hyper Island + bottom
@@ -2345,14 +2253,13 @@ public class MainActivity extends Activity {
         return liveBridge;
     }
 
-    /** (v1.10.65) Jump the JS pager to a page: the panel
-     * tap opens the music page (1); the native music
-     * page's swipe-back returns to the map (0). */
+    /** (v1.10.65) Jump the pager to a page: the panel tap opens
+     * the music page (1); the native music page's swipe-back
+     * returns to the map (0). The native pager is a state, not
+     * a scroll position: page 1 shows the native music page
+     * and hides the map buttons, page 0 reverses it. */
     public void goPagerPage(int page) {
-        if (liveMapView != null) {
-            liveMapView.evaluateJavascript(
-                    "goPagerPage(" + page + ")", null);
-        }
+        setMusicPageVisible(page == 1);
     }
 
     /** (v1.10.65) Show the native music-sync dialog
@@ -2376,6 +2283,9 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 musicPageVisible = visible;
+                if (liveMapContainer != null) {
+                    liveMapContainer.setMusicPageVisible(visible);
+                }
                 if (currentTab != TAB_DRIVE) return;
                 if (visible) showNativeMusicPage();
                 else hideNativeMusicPage();
@@ -2393,6 +2303,9 @@ public class MainActivity extends Activity {
     private void onDriveTabActive(boolean active) {
         musicPageVisible = false;
         hideNativeMusicPageView();
+        if (liveMapContainer != null) {
+            liveMapContainer.setMusicPageVisible(false);
+        }
         if (active) startDrivePanel();
         else stopDrivePanel();
     }
@@ -2476,6 +2389,18 @@ public class MainActivity extends Activity {
             if (lp != null && lp.width != musicW) {
                 lp.width = musicW;
                 nativeMusicPageView.setLayoutParams(lp);
+            }
+        }
+        // (v1.10.74) the map container in the drive tab is the
+        // same left-75% width as the music page.
+        if (liveMapContainer != null
+                && liveMapContainer.getParent() == driveTab) {
+            ViewGroup.LayoutParams lp =
+                    liveMapContainer.getLayoutParams();
+            int musicW = w - panelW;
+            if (lp != null && lp.width != musicW) {
+                lp.width = musicW;
+                liveMapContainer.setLayoutParams(lp);
             }
         }
     }
@@ -3211,12 +3136,9 @@ public class MainActivity extends Activity {
                     MINI_EXPANDED_AUTO_CLOSE_MS);
         }
         if (unlocked && tripList != null) refresh();
-        if ((currentTab == TAB_MAP || currentTab == TAB_DRIVE)
-                && liveMapView != null) liveMapView.onResume();
-        if (currentTab == TAB_TRIPS && detailMapView != null
-                && tripDetailContainer != null
-                && tripDetailContainer.getVisibility() == View.VISIBLE) {
-            detailMapView.onResume();
+        if (liveMapContainer != null) {
+            liveMapContainer.getMapView().setActive(
+                    currentTab == TAB_MAP || currentTab == TAB_DRIVE);
         }
     }
 
@@ -3242,8 +3164,9 @@ public class MainActivity extends Activity {
         // pager state is kept, so onResume restores it.
         stopDrivePanel();
         hideNativeMusicPageView();
-        if (liveMapView != null) liveMapView.onPause();
-        if (detailMapView != null) detailMapView.onPause();
+        if (liveMapContainer != null) {
+            liveMapContainer.getMapView().setActive(false);
+        }
         super.onPause();
     }
 
@@ -3304,7 +3227,7 @@ public class MainActivity extends Activity {
      * (onBackPressed), and a leftward swipe on the
      * native panel does too (DrivePanelView exit
      * listener, v1.10.67, kept) — both call
-     * setMode('normal'), which shows the bar again.
+     * setDrivingModeUi(false), which shows the bar again.
      * The content FrameLayout has layout_weight=1, so
      * hiding the bar stretches the drive tab to the
      * full height — no leftover 60 px gap. */
@@ -3319,7 +3242,7 @@ public class MainActivity extends Activity {
                     tabBar.setVisibility(driving ? View.GONE : View.VISIBLE);
                 }
                 int wantTab = driving ? TAB_DRIVE : TAB_MAP;
-                if (currentTab != wantTab && liveMapView != null) {
+                if (currentTab != wantTab && liveMapContainer != null) {
                     currentTab = wantTab;
                     if (tripsTab != null) tripsTab.setVisibility(View.GONE);
                     if (settingsTab != null) settingsTab.setVisibility(View.GONE);
@@ -3344,7 +3267,7 @@ public class MainActivity extends Activity {
         if (musicQueueNativeList != null) {
             musicQueueNativeList.destroy();
         }
-        if (liveMapView != null) liveMapView.destroy();
+        if (liveMapContainer != null) liveMapContainer.destroy();
         if (detailMapView != null) detailMapView.destroy();
         super.onDestroy();
     }
@@ -3562,14 +3485,24 @@ public class MainActivity extends Activity {
         getSharedPreferences("maps", Context.MODE_PRIVATE)
                 .edit().putString("active_map", id).apply();
         // v1.7.8: the old code only wrote the preference — both
-        // WebViews kept serving the OLD map file (tile cache,
-        // label cache, max zoom) until the app was restarted.
-        // Reload both pages so the new map takes effect at once.
+        // maps kept serving the OLD map file (tile cache,
+        // max zoom) until the app was restarted. Reload both
+        // so the new map takes effect at once.
         TileServer.close();
-        if (liveMapView != null) liveMapView.reload();
+        if (liveBridge != null && liveMapContainer != null) {
+            liveMapContainer.getMapView().setOfflineInfo(
+                    liveBridge.hasOfflineMap(),
+                    liveBridge.getOfflineMaxZoom());
+            liveMapContainer.getMapView().reloadTiles();
+        }
         if (detailMapView != null) {
-            detailPageReady = false;
-            detailMapView.reload();
+            detailMapView.setOfflineInfo(liveBridge != null
+                    && liveBridge.hasOfflineMap(),
+                    liveBridge != null
+                            ? liveBridge.getOfflineMaxZoom() : 14);
+            detailMapView.clearRoute();
+            detailMapView.reloadTiles();
+            showRouteOnDetailMap();
         }
     }
 

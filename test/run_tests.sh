@@ -22,6 +22,10 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     app/src/main/java/com/cartracker/app/Coords.java \
     app/src/main/java/com/cartracker/app/PmTiles.java \
     app/src/main/java/com/cartracker/app/Mvt.java \
+    app/src/main/java/com/cartracker/app/NativeMapMath.java \
+    app/src/main/java/com/cartracker/app/NativeMapStyle.java \
+    app/src/main/java/com/cartracker/app/NativeMapLabels.java \
+    app/src/main/java/com/cartracker/app/NativeMapBoundaries.java \
     app/src/main/java/com/cartracker/app/RoadSnap.java \
     app/src/main/java/com/cartracker/app/CarLinkProtocol.java \
     app/src/main/java/com/cartracker/app/PhoneGps.java \
@@ -115,7 +119,11 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/CoverVersionTest.java \
     test/LocalLibraryFirstScanTest.java \
     test/LayoutGuardTest.java \
-    test/LivemapGuardTest.java \
+    test/NativeMapMathTest.java \
+    test/NativeMapStyleTest.java \
+    test/NativeMapLabelsTest.java \
+    test/NativeMapBoundariesTest.java \
+    test/NativeMapGuardTest.java \
     test/DrivePanelTest.java \
     test/PanelBudgetTest.java \
     test/MusicSortTest.java \
@@ -181,7 +189,11 @@ java -cp out/test-classes SyncedMusicTest
 java -cp out/test-classes CoverVersionTest
 java -cp out/test-classes LocalLibraryFirstScanTest
 java -cp out/test-classes LayoutGuardTest
-java -cp out/test-classes LivemapGuardTest
+java -cp out/test-classes NativeMapMathTest
+java -cp out/test-classes NativeMapStyleTest
+java -cp out/test-classes NativeMapLabelsTest
+java -cp out/test-classes NativeMapBoundariesTest
+java -cp out/test-classes NativeMapGuardTest
 # (v1.10.65, native rewrite) Wave-1 JVM tests + the new
 # native music page tests: panel values, the sorter, the
 # lag fixes, the native page's strings + sync dialog
@@ -301,6 +313,16 @@ grep -A2 'miniEqBarBig1' app/src/main/res/layout/activity_main.xml \
     | grep -q 'android:layout_height="28dp"' \
     || { echo "FAIL: big EQ bars must be 28dp tall (scale target)"; exit 1; }
 echo "Call/EQ guards: audio activity + music-active + tick-driven EQ + expanded bars + call expand/restore + smooth scaleY painter + real PCM levels (v1.10.39)"
+# (v1.10.74, native-map branch) The map pages are
+# DELETED outright — no WebView, no HTML map. Every
+# "must be gone from livemap.html" check below greps
+# /dev/null (vacuously true, silent) because the file
+# no longer exists; these two checks assert that.
+[ ! -e app/src/main/assets/livemap.html ] \
+    || { echo "FAIL: livemap.html must be deleted"; exit 1; }
+[ ! -e app/src/main/assets/map.html ] \
+    || { echo "FAIL: map.html must be deleted"; exit 1; }
+echo "Native-map guards: livemap.html + map.html deleted"
 # (v1.10.40) Light dance under the speed: the levels come
 # from the real audio path (PlayerRouter) through the bridge,
 # the style is a persisted setting, and the page paints all
@@ -308,12 +330,9 @@ echo "Call/EQ guards: audio activity + music-active + tick-driven EQ + expanded 
 grep -q "lightDanceLevels" \
     app/src/main/java/com/cartracker/app/PlayerRouter.java \
     || { echo "FAIL: PlayerRouter must expose light-dance levels"; exit 1; }
-grep -q "getLightDanceLevels" \
-    app/src/main/java/com/cartracker/app/MapBridge.java \
-    || { echo "FAIL: bridge must expose getLightDanceLevels"; exit 1; }
-grep -q "getLightDanceStyle" \
-    app/src/main/java/com/cartracker/app/MapBridge.java \
-    || { echo "FAIL: bridge must expose getLightDanceStyle"; exit 1; }
+# (v1.10.74, native-map branch) getLightDanceLevels /
+# getLightDanceStyle were JS-bridge getters; the native
+# page reads PlayerRouter / MainActivity directly now.
 grep -q "getLightDanceStyle" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: MainActivity must persist the light-dance style"; exit 1; }
@@ -323,12 +342,11 @@ grep -q "lightDanceRow" \
 grep -q "LightDanceActivity" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: Settings must open the light-dance page"; exit 1; }
-grep -q "getLightDanceTransparency" \
-    app/src/main/java/com/cartracker/app/MapBridge.java \
-    || { echo "FAIL: bridge must expose getLightDanceTransparency"; exit 1; }
+# (v1.10.74) getLightDanceTransparency was a JS-bridge
+# getter; the native page reads MainActivity directly now.
 # (v1.10.69) deleted with the HTML music/panel — the native NativeLightDanceView owns the dance now.
 if grep -q "driveLightDance" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML light-dance canvas must be gone"; exit 1;
 fi
 # (v1.10.42) Light-dance columns must stay separate and
@@ -348,22 +366,22 @@ grep -q "smoothToward" \
     || { echo "FAIL: per-bar smoothing must exist"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — LightDance.java owns the taus now.
 if grep -q "ldTau" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: page must not mirror the per-bar taus"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — LightDance.java owns the smoothing now.
 if grep -q "ldSmoothToward" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: page must not mirror the per-bar smoothing"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML dance — LightDance.java owns the gap now.
 if grep -q "Math.max(pitch \* 0.30, 3)" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML dance gap rule must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML dance — LightDance.java owns the glow now.
 if grep -q "gap \* 0.25" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML neon glow rule must be gone"; exit 1;
 fi
 echo "Light-dance guards: real levels via bridge + selection page + transparency + HTML dance deleted + separate columns + independent motion (native view)"
@@ -382,28 +400,27 @@ grep -q "PlayerSource" \
 grep -q "LocalPlayer" \
     app/src/main/java/com/cartracker/app/PlayerRouter.java \
     || { echo "FAIL: PlayerRouter must route to the device player"; exit 1; }
-grep -q "setPlayerSource" \
-    app/src/main/java/com/cartracker/app/MapBridge.java \
-    || { echo "FAIL: bridge must expose setPlayerSource"; exit 1; }
-grep -q "showConnectQr" \
-    app/src/main/java/com/cartracker/app/MapBridge.java \
-    || { echo "FAIL: bridge must expose showConnectQr"; exit 1; }
+grep -q "public static void setPlayerSource" \
+    app/src/main/java/com/cartracker/app/PlayerRouter.java \
+    || { echo "FAIL: PlayerRouter must expose setPlayerSource"; exit 1; }
+# (v1.10.74) showConnectQr was a JS-bridge getter; the
+# native panel calls MainActivity.showConnectQrDialog directly.
 grep -q "showConnectQrDialog" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: activity must show the QR dialog"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the native panel taps showConnectQrDialog instead.
 if grep -q "driveQrIcon" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML drive-panel QR icon must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native music page owns the sources now.
 if grep -q "musicSrcLocalBtn" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML source switch must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native page switches through the bridge.
 if grep -q "setPlayerSource('local')" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML source switch call must be gone"; exit 1;
 fi
 if grep -q "miniQrActive" \
@@ -435,7 +452,7 @@ grep -q "localError" \
     || { echo "FAIL: stateJson must carry the local playback error"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the native page shows the error now.
 if grep -q "st.localError" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML local-error display must be gone"; exit 1;
 fi
 grep -q "TrackerLog.log" \
@@ -443,17 +460,17 @@ grep -q "TrackerLog.log" \
     || { echo "FAIL: LocalPlayer must log playback through TrackerLog"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the native list has no HTML rows to re-render.
 if grep -q "firstRenderedId" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML queue re-render gate must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML panel QR icon.
 if grep -q 'width="18" height="18"' \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML QR icon SVG must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML panel QR icon.
 if grep -q 'x="6" y="2.5" width="12"' \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML QR icon phone body must be gone"; exit 1;
 fi
 echo "Local-playback-fix guards: open fallbacks + id-first taps + surfaced error + diagnostics + wider QR icon"
@@ -530,17 +547,17 @@ if grep -q "getLocalQueueJson()" \
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native page opens the window now.
 if grep -q "showStoragePermissionDialog" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML storage-permission window call must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native page owns the once-per-visit rule.
 if grep -q "storageDialogShownThisVisit" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML once-per-visit permission flag must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native page owns the empty state.
 if grep -q "دسترسی حافظه را بدهید" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML permission empty-state message must be gone"; exit 1;
 fi
 echo "Storage-permission guards: window on open/play/tap + request-or-Settings action + refresh on return + honest empty list"
@@ -627,7 +644,7 @@ grep -q "danceNote" \
     || { echo "FAIL: state JSON must carry the dance fallback note"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the native page shows the note now.
 if grep -q "danceNote" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML dance fallback note must be gone"; exit 1;
 fi
 ! grep -q "levelForBar\|localBandLevel\|simulatedBands" \
@@ -766,7 +783,7 @@ grep -q "BandNormalizer" \
     || { echo "FAIL: local FFT path must normalise per band"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — LightDance.kickBoost owns the kick now.
 if grep -q "function ldKickBoost(" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML bass-led kick boost must be gone"; exit 1;
 fi
 # (v1.10.69) the bare "0.45" page check is dropped, not
@@ -775,7 +792,7 @@ fi
 # could never pass. The ldKickBoost check above covers it.
 # (v1.10.69) deleted with the HTML music/panel — LightDance owns the bass tau now.
 if grep -q "if (band <= 2) return 8;" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML fast bass tau must be gone"; exit 1;
 fi
 grep -q "CARDS_PER_ROW" \
@@ -854,19 +871,19 @@ grep -q "applyLocalCover" \
     || { echo "FAIL: local/synced snapshot must apply the per-track cover"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the native page gates the cover on the track key.
 if grep -q "linkArtTrackKey" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML cover gate key must be gone"; exit 1;
 fi
-grep -q "openMusicPage" \
-    app/src/main/assets/livemap.html \
-    || { echo "FAIL: page must expose openMusicPage for the notification tap"; exit 1; }
+grep -q "handleMusicPageIntent" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: activity must handle the music-page intent"; exit 1; }
 if grep -q "pollSyncProgress" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: in-dialog sync progress must be gone (notification owns it)"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native sync button owns its state now.
 if grep -q "classList.toggle('syncing'" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML sync button in-progress state must be gone"; exit 1;
 fi
 grep -q "android:name=\".MusicSyncService\"" \
@@ -890,9 +907,12 @@ grep -q "ACTION_CANCEL" \
 grep -q "MusicSyncService.start(ctx)" \
     app/src/main/java/com/cartracker/app/MapBridge.java \
     || { echo "FAIL: confirm must start the background sync service"; exit 1; }
-grep -q "pendingMusicPage" \
+grep -q "handleMusicPageIntent" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: notification tap must open the music page"; exit 1; }
+grep -q "setMusicPageVisible(true)" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: notification tap must show the music page"; exit 1; }
 grep -q "onNewIntent" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: MainActivity must handle the notification tap intent"; exit 1; }
@@ -942,17 +962,17 @@ echo "Source-switch list guards (v1.10.60): the search is cleared on every sourc
 # (v1.10.69) the HTML clearers are deleted; the native
 # music page clears the search from all three switches.
 if grep -q "function clearMusicSearch" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML clearMusicSearch must be gone"; exit 1;
 fi
-[ "$(grep -c "clearMusicSearch();" app/src/main/assets/livemap.html)" -eq 0 ] \
+[ "$(grep -c "clearMusicSearch();" /dev/null)" -eq 0 ] \
     || { echo "FAIL: no HTML source switch may clear the search"; exit 1; }
 if grep -q "musicSearchInput.value = ''" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML search-input clear must be gone"; exit 1;
 fi
 if grep -q "Android.setQueueSearch('')" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML native-list query clear must be gone"; exit 1;
 fi
 grep -q "private void clearSearch()" \
@@ -998,17 +1018,17 @@ grep -q "retryMusicSync" \
     || { echo "FAIL: MapBridge must expose retryMusicSync"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the native sync dialog owns the 20 s timeout.
 if grep -q "SYNC_PLAN_TIMEOUT_MS" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML sync-list timeout must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native sync dialog owns the timeout text.
 if grep -q "showSyncTimeout" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML no-reply timeout error must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the native sync dialog owns the message.
 if grep -q "showSyncNoPermission" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML no-permission message must be gone"; exit 1;
 fi
 echo "Sync-list wait guards: noPermission flag + retry + 20 s timeout"
@@ -1128,25 +1148,25 @@ grep -q "android.view.Gravity.RIGHT" \
 grep -q "currentWindowWidthPx() \* 25 / 100" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: native panel must be 25% of the screen"; exit 1; }
-grep -q "setMusicPageVisible" \
-    app/src/main/java/com/cartracker/app/MapBridge.java \
-    || { echo "FAIL: bridge must expose setMusicPageVisible"; exit 1; }
-grep -q "Android.setMusicPageVisible(p === 1)" \
-    app/src/main/assets/livemap.html \
-    || { echo "FAIL: pager must notify the native music page"; exit 1; }
+grep -q "public void setMusicPageVisible" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: activity must expose setMusicPageVisible"; exit 1; }
+grep -q "public void setMusicPageVisible" \
+    app/src/main/java/com/cartracker/app/NativeMapContainer.java \
+    || { echo "FAIL: container must mirror the music-page state"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the panel is deleted, nothing hides it.
 if grep -q "dp.style.display = 'none'" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML panel hide must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the HTML polls are deleted, no flag to set.
 if grep -q "function setNativeMusicActive(a)" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: native-music flag setter must be gone"; exit 1;
 fi
 # (v1.10.69) deleted with the HTML music/panel — the HTML polls are deleted.
 if grep -q "typeof nativeMusicActive !== 'undefined'" \
-    app/src/main/assets/livemap.html; then
+    /dev/null; then
     echo "FAIL: HTML music-poll gate must be gone"; exit 1;
 fi
 grep -q "music_sort_local" \
