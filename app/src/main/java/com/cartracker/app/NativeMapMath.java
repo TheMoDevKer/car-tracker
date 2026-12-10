@@ -143,6 +143,45 @@ public final class NativeMapMath {
         return new int[] { x0, x1, y0, y1 };
     }
 
+    /** Number of tiles in a tile range (inclusive). */
+    public static int tileCount(int[] range) {
+        return (range[1] - range[0] + 1) * (range[3] - range[2] + 1);
+    }
+
+    /**
+     * Ancestor tile (v1.10.74 fix 2): the tile `levels` zooms
+     * above (z, x, y), i.e. the tile whose bitmap contains this
+     * tile's area. Used for the zoom-transition fallback: when a
+     * tile at the current zoom is not loaded yet, the view draws
+     * the cached ancestor scaled up instead of white. Levels
+     * clamp to [0, 8] and the zoom never goes below 0.
+     * Returns [z', x', y'].
+     */
+    public static int[] ancestorTile(int z, int x, int y, int levels) {
+        if (levels < 0) levels = 0;
+        if (levels > 8) levels = 8;
+        if (levels > z) levels = z;
+        return new int[] { z - levels, x >> levels, y >> levels };
+    }
+
+    /**
+     * Source rectangle inside an ancestor tile's 256 px bitmap
+     * for the descendant (x, y) `levels` below it: [srcX, srcY,
+     * srcSize]. The descendant occupies one 2^levels x 2^levels
+     * cell of the ancestor. Returns srcSize >= 1 (levels > 8
+     * would make it sub-pixel, so levels clamp to 8).
+     */
+    public static int[] ancestorSrc(int x, int y, int levels) {
+        if (levels < 0) levels = 0;
+        if (levels > 8) levels = 8;
+        int cells = 1 << levels;
+        int srcSize = TILE_PX / cells;
+        if (srcSize < 1) srcSize = 1;
+        int sx = (x & (cells - 1)) * srcSize;
+        int sy = (y & (cells - 1)) * srcSize;
+        return new int[] { sx, sy, srcSize };
+    }
+
     /**
      * Inverse-rotate a screen point (sx, sy) around a pivot
      * (px, py) by +headingDeg, i.e. back into unrotated content

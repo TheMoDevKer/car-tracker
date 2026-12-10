@@ -20,11 +20,11 @@ public final class TileServer {
 
     private TileServer() {}
 
-    private static final int CACHE_TILES = 32;
+    private static final int CACHE_TILES = 128;
 
     private static final Map<String, byte[]> tileCache =
             Collections.synchronizedMap(
-                    new LinkedHashMap<String, byte[]>(64, 0.75f, true) {
+                    new LinkedHashMap<String, byte[]>(160, 0.75f, true) {
                         @Override
                         protected boolean removeEldestEntry(
                                 Map.Entry<String, byte[]> e) {
@@ -32,36 +32,47 @@ public final class TileServer {
                         }
                     });
 
-    private static PmTiles pm;
-    private static String pmMapId;
+    // Volatile: published once under pmLock, read without it —
+    // getZxy itself is thread-safe (v1.10.74 fix 2), so the
+    // loader's 3 threads no longer serialise on this lock.
+    private static volatile PmTiles pm;
+    private static volatile String pmMapId;
     private static final Object pmLock = new Object();
 
     /** Raw (decompressed) MVT bytes for one tile, or null when the
      * active map has no such tile. Thread-safe; runs on the native
-     * map loader thread. */
+     * map loader threads. The file is (re)opened under pmLock
+     * only; the read itself runs outside the lock. */
     public static byte[] tileBytes(Context ctx, int z, int x, int y) {
         String mapId = MapBridge.activeMapId(ctx);
         if (mapId == null || mapId.isEmpty()) return null;
         String key = mapId + "/" + z + "/" + x + "/" + y;
         byte[] hit = tileCache.get(key);
         if (hit != null) return hit;
-        synchronized (pmLock) {
-            hit = tileCache.get(key);
-            if (hit != null) return hit;
-            try {
-                if (pm == null || !mapId.equals(pmMapId)) {
+        PmTiles p = pm;
+        if (p == null || !mapId.equals(pmMapId)) {
+            synchronized (pmLock) {
+                p = pm;
+                if (p == null || !mapId.equals(pmMapId)) {
                     closeLocked();
                     File f = MapBridge.mapFile(ctx, mapId);
-                    if (!f.exists()) return null;
-                    pm = new PmTiles(f);
+                    if (f == null || !f.exists()) return null;
+                    try {
+                        p = new PmTiles(f);
+                    } catch (Exception e) {
+                        return null;
+                    }
+                    pm = p;
                     pmMapId = mapId;
                 }
-                byte[] raw = pm.getZxy(z, x, y);
-                if (raw != null) tileCache.put(key, raw);
-                return raw;
-            } catch (Exception e) {
-                return null;
             }
+        }
+        try {
+            byte[] raw = p.getZxy(z, x, y);
+            if (raw != null) tileCache.put(key, raw);
+            return raw;
+        } catch (Exception e) {
+            return null;
         }
     }
 

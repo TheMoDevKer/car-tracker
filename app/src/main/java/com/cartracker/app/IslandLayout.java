@@ -118,6 +118,69 @@ public final class IslandLayout {
      * bar and the map edges, in dp. */
     public static final int SEEK_BAR_EDGE_MARGIN_DP = 8;
 
+    /** Hyper Island vertical geometry (v1.10.74 fix 2): the pill
+     * is top-anchored at ISLAND_TOP_MARGIN_DP with 6 dp padding
+     * top + bottom around a content row whose height is the
+     * 36 dp cover art — unless the two title lines (15 sp +
+     * 12 sp, ~1.2 line height each) grow taller at a large font
+     * scale. The collapsed pill is ~48 dp tall at font scale
+     * 1.0 and ~55 dp at the user's 1.3 (bottom edge ~66 dp) —
+     * which is why the driving-mode zoom buttons at top 10/66 dp
+     * sat under it on the phone. Top-anchored map chrome must
+     * start below islandBottomDp(fontScale) + CHROME_GAP_DP.
+     * The container uses the island's MEASURED bottom when
+     * MainActivity reports it; these numbers are the fallback
+     * before the first measurement. */
+    public static final int ISLAND_TOP_MARGIN_DP = 8;
+    /** Island padding, 6 dp top + 6 dp bottom. */
+    public static final int ISLAND_VERTICAL_PADDING_DP = 12;
+    /** Content row height at font scale 1.0 (36 dp cover art). */
+    public static final int ISLAND_CONTENT_DP = 36;
+    /** Gap kept between the island and the first chrome row. */
+    public static final int CHROME_GAP_DP = 8;
+
+    /** Collapsed island height (dp) at a font scale: padding +
+     * max(cover row, title block). The title block is two lines,
+     * 15 sp + 12 sp at ~1.2 line height each. */
+    public static int islandHeightDp(float fontScale) {
+        if (fontScale < 1f) fontScale = 1f;
+        int titleBlock = (int) Math.ceil((15f + 12f) * 1.2f * fontScale);
+        int content = Math.max(ISLAND_CONTENT_DP, titleBlock);
+        return ISLAND_VERTICAL_PADDING_DP + content;
+    }
+
+    /** Bottom edge of the collapsed island (dp from the top). */
+    public static int islandBottomDp(float fontScale) {
+        return ISLAND_TOP_MARGIN_DP + islandHeightDp(fontScale);
+    }
+
+    /** First top-anchored chrome row (dp from the top): just
+     * below the island, with the gap. */
+    public static int chromeTopDp(float fontScale) {
+        return islandBottomDp(fontScale) + CHROME_GAP_DP;
+    }
+
+    /** Seek bar vertical geometry (v1.10.74 fix 2): the floating
+     * bar is bottom-anchored at SEEK_BAR_EDGE_MARGIN_DP and its
+     * 36 dp SeekBar dominates its height (~48 dp with the
+     * layout's own padding), so its top edge sits ~56 dp above
+     * the bottom — and it is ABOVE the map container in z-order,
+     * so its SeekBar widget eats touches in that strip.
+     * Bottom-anchored map chrome must end above
+     * seekBarTopFromBottomDp() + CHROME_GAP_DP. */
+    public static final int SEEK_BAR_HEIGHT_DP = 48;
+
+    /** Top edge of the floating seek bar (dp above the bottom). */
+    public static int seekBarTopFromBottomDp() {
+        return SEEK_BAR_EDGE_MARGIN_DP + SEEK_BAR_HEIGHT_DP;
+    }
+
+    /** First bottom-anchored chrome row: bottom margin (dp) that
+     * keeps a button's bottom edge above the seek bar. */
+    public static int chromeBottomMarginDp() {
+        return seekBarTopFromBottomDp() + CHROME_GAP_DP;
+    }
+
     /** Right margin (px) for the floating seek bar: the bar ends
      * at the map's right edge (mapRightFrac of parentW) minus
      * the edge margin, so in driving mode it never floats over

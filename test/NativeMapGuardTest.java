@@ -151,19 +151,78 @@ public class NativeMapGuardTest {
         check(tiles.contains("catch (Throwable t)"),
                 "loader thread survives a bad tile");
 
-        // ---- Map chrome clears the Hyper Island (v1.10.74 fix). ----
+        // ---- Map chrome clears the Hyper Island (v1.10.74 fix,
+        // reworked by fix 2: the geometry now comes from
+        // MapChromeLayout, placed from the island's measured
+        // bottom edge — no fixed top constants). ----
         String container = stripComments(read(
                 "app/src/main/java/com/cartracker/app/NativeMapContainer.java"));
-        check(container.contains("Gravity.BOTTOM | Gravity.RIGHT")
-                        && container.contains("Gravity.BOTTOM | Gravity.LEFT"),
-                "my-location is bottom-anchored (never top-right)");
+        check(container.contains("MapChromeLayout.layout("),
+                "chrome geometry comes from MapChromeLayout");
         check(!container.contains("Gravity.TOP | Gravity.RIGHT"),
                 "no map chrome is top-right under the island");
         check(container.contains("layoutChromeForMode"),
                 "chrome geometry is laid out per mode");
         check(container.contains("(driving && !hide)"),
                 "zoom buttons show only in driving mode");
+
+        // ---- Fix 2 (device report 2026-12-11 02:45): white map
+        // on zoom / layer switch / rotation, zoom buttons under
+        // the island. ----
+        // Parallel loader + a cache that holds a phone viewport.
+        check(tiles.contains("newFixedThreadPool(LOADER_THREADS"),
+                "tile loader runs on a thread pool");
+        check(!tiles.contains("new HandlerThread("),
+                "no single loader thread remains");
+        check(tiles.contains("MAX_CACHED_BITMAPS = 128"),
+                "bitmap cache holds 128 tiles (a phone viewport)");
+        check(tiles.contains("clearErrors()"),
+                "base change resets only the failure state");
+        // A layer switch keeps the old base's bitmaps: the view
+        // draws them as a backdrop while the new base loads.
+        String view = stripComments(read(
+                "app/src/main/java/com/cartracker/app/NativeMapView.java"));
+        check(view.contains("tiles.clearErrors()"),
+                "setBase keeps old tiles (clearErrors, not clear)");
+        check(countOccurrences(view, "tiles.clear()") == 1,
+                "tiles.clear() survives only in reloadTiles");
+        check(view.contains("drawTileWithFallback"),
+                "missing tiles draw a cached ancestor / other base");
+        check(view.contains("ancestorTile(tz, tx, ty, levels)"),
+                "fallback walks up the ancestor chain");
+        // Thread-safe tile reads for the parallel loader.
+        String pmTiles = stripComments(read(
+                "app/src/main/java/com/cartracker/app/PmTiles.java"));
+        check(pmTiles.contains("synchronizedMap"),
+                "PMTiles leaf cache is thread-safe");
+        check(!pmTiles.contains("public synchronized byte[] getZxy"),
+                "getZxy no longer holds the instance lock");
+        check(tileServer.contains("CACHE_TILES = 128"),
+                "TileServer byte cache holds 128 tiles");
+        check(tileServer.contains("volatile PmTiles pm"),
+                "PmTiles handle is safely published across threads");
+        // Chrome placed from the island's measured bottom edge.
+        check(container.contains("setIslandBottomDp"),
+                "container takes the island's measured bottom edge");
+        check(container.contains("onSizeChanged"),
+                "chrome re-lays out after a rotation");
+        check(!container.contains("dp(10), dp(10)"),
+                "no chrome sits at the old top-10 position");
+        String main2 = stripComments(read(
+                "app/src/main/java/com/cartracker/app/MainActivity.java"));
+        check(main2.contains("setIslandBottomDp("),
+                "MainActivity reports the measured island bottom");
         System.out.println("NativeMapGuardTest: " + checks
                 + " checks passed");
+    }
+
+    static int countOccurrences(String s, String sub) {
+        int n = 0;
+        int i = 0;
+        while ((i = s.indexOf(sub, i)) >= 0) {
+            n++;
+            i += sub.length();
+        }
+        return n;
     }
 }

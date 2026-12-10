@@ -2556,6 +2556,18 @@ public class MainActivity extends Activity {
         layoutTickerWrap(miniIslandArtist, miniIslandArtistWrap);
         int left = IslandLayout.islandLeftPx(parentW, islandW,
                 miniIslandCenterFrac, miniIslandMapRightFrac);
+        // (v1.10.74 fix 2, native-map branch) report the
+        // island's measured bottom edge to the map container, so
+        // its top chrome rows sit below the island at any font
+        // scale (the pill grows taller with the title text).
+        // Same coordinate origin: the island and the map tabs
+        // are siblings in the content FrameLayout.
+        if (liveMapContainer != null && miniIsland.getHeight() > 0) {
+            float d = getResources().getDisplayMetrics().density;
+            int bottomDp = Math.round(
+                    (miniIsland.getTop() + miniIsland.getHeight()) / d);
+            liveMapContainer.setIslandBottomDp(bottomDp);
+        }
         android.widget.FrameLayout.LayoutParams lp =
                 (android.widget.FrameLayout.LayoutParams)
                         miniIsland.getLayoutParams();

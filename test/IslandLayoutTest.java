@@ -184,6 +184,28 @@ public class IslandLayoutTest {
         checkEq(IslandLayout.backgroundAlphaForTransparencyPct(150),
                 0, "over-100 island percent clamps to transparent");
 
+        // Island vertical geometry (v1.10.74 fix 2): the pill is
+        // 12 dp padding + max(36 dp cover row, title block). At
+        // font scale 1.0 it is 48 dp tall (bottom edge 56 dp);
+        // at the user's 1.3 the title block (27 sp x 1.2 x 1.3)
+        // wins at 43 dp, so the pill is 55 dp tall and its
+        // bottom edge sits at 63 dp — which is why top chrome at
+        // 10/66 dp was covered on the phone.
+        checkEq(IslandLayout.islandHeightDp(1.0f), 48,
+                "island is 48 dp tall at font scale 1.0");
+        checkEq(IslandLayout.islandHeightDp(1.3f), 55,
+                "island is 55 dp tall at font scale 1.3");
+        checkEq(IslandLayout.islandBottomDp(1.0f), 56,
+                "island bottom edge is 56 dp at font scale 1.0");
+        checkEq(IslandLayout.islandBottomDp(1.3f), 63,
+                "island bottom edge is 63 dp at font scale 1.3");
+        checkEq(IslandLayout.chromeTopDp(1.3f), 71,
+                "first chrome row is 71 dp at font scale 1.3");
+        checkEq(IslandLayout.seekBarTopFromBottomDp(), 56,
+                "seek bar top edge is 56 dp above the bottom");
+        checkEq(IslandLayout.chromeBottomMarginDp(), 64,
+                "first bottom chrome row sits 64 dp from the bottom");
+
         System.out.println("IslandLayoutTest OK (" + checks + " checks)");
     }
 }

@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
@@ -180,6 +181,7 @@ public class NativeMapView extends View {
     private final Paint labelHaloPaint = new Paint();
     private final Path scratchPath = new Path();
     private final RectF scratchRect = new RectF();
+    private final Rect scratchSrcRect = new Rect();
 
     // Car dart paths in a 52x52 box (JS: CAR_SVG polygons).
     private final Path dartOuter = new Path();
@@ -432,7 +434,12 @@ public class NativeMapView extends View {
         if (this.base == base) return;
         if (base == BASE_VECTOR && !hasOffline) return;
         this.base = base;
-        tiles.clear();
+        // (v1.10.74 fix 2) keep the old base's bitmaps: the view
+        // draws them as a backdrop while the new base loads
+        // (drawTileWithFallback) instead of going white. Only
+        // the failure state resets; the LRU evicts the old base
+        // as the new tiles arrive.
+        tiles.clearErrors();
         invalidate();
     }
 
@@ -954,20 +961,17 @@ public class NativeMapView extends View {
             canvas.rotate((float) -heading, (float) pivotX,
                     (float) pivotY);
         }
-        // Tiles.
+        // Tiles (with fallback — a missing tile draws its cached
+        // parent, grandparent, or the same tile from another base
+        // instead of white; see drawTileWithFallback).
         for (int ty = range[2]; ty <= range[3]; ty++) {
             for (int tx = range[0]; tx <= range[1]; tx++) {
-                NativeMapTiles.TileData d = tiles.get(
-                        NativeMapTiles.key(base, tz, tx, ty));
-                if (d == null || d.bitmap == null) continue;
                 float left = (float) ((tx * NativeMapTiles.TILE_PX - camX)
                         * scale + pivotX);
                 float top = (float) ((ty * NativeMapTiles.TILE_PX - camY)
                         * scale + pivotY);
-                scratchRect.set(left, top,
-                        left + NativeMapTiles.TILE_PX * scale,
-                        top + NativeMapTiles.TILE_PX * scale);
-                canvas.drawBitmap(d.bitmap, null, scratchRect, tilePaint);
+                drawTileWithFallback(canvas, base, tz, tx, ty,
+                        left, top, NativeMapTiles.TILE_PX * scale);
             }
         }
         // Boundaries (fills + white strokes, then province
@@ -995,6 +999,58 @@ public class NativeMapView extends View {
         if (liveHasFix && mode != MODE_DETAIL) {
             drawLiveMarker(canvas, tz, scale, camX, camY, pivotX, pivotY,
                     heading);
+        }
+    }
+
+    /** Draw one tile, falling back instead of leaving white
+     * (v1.10.74 fix 2 — the zoom / layer / rotation whiteouts
+     * all had one mechanism: a tile-set change left every slot
+     * empty until the new tiles arrived, serially, on one
+     * thread). Order, first hit wins:
+     * 1. the exact tile;
+     * 2. a cached ancestor (parent, grandparent, up to 4 levels
+     *    — the tile whose area contains this one), drawn from
+     *    the matching quarter of its bitmap (ancestorSrc), so a
+     *    zoom change shows the previous zoom slightly blurry,
+     *    exactly like Leaflet's zoom animation;
+     * 3. the same z/x/y tile from another base (a layer switch
+     *    shows the old base as a backdrop while the new one
+     *    loads — setBase no longer clears the cache).
+     * A first load with a cold cache still shows the map
+     * background until the first tiles arrive; the parallel
+     * loader fills it ~3x faster than the old serial one. */
+    private void drawTileWithFallback(Canvas canvas, int base, int tz,
+            int tx, int ty, float left, float top, float size) {
+        scratchRect.set(left, top, left + size, top + size);
+        NativeMapTiles.TileData d = tiles.get(
+                NativeMapTiles.key(base, tz, tx, ty));
+        if (d != null && d.bitmap != null) {
+            canvas.drawBitmap(d.bitmap, null, scratchRect, tilePaint);
+            return;
+        }
+        for (int levels = 1; levels <= 4; levels++) {
+            if (tz - levels < 0) break;
+            int[] anc = NativeMapMath.ancestorTile(tz, tx, ty, levels);
+            NativeMapTiles.TileData ad = tiles.get(
+                    NativeMapTiles.key(base, anc[0], anc[1], anc[2]));
+            if (ad == null || ad.bitmap == null) continue;
+            int[] src = NativeMapMath.ancestorSrc(tx, ty, levels);
+            scratchSrcRect.set(src[0], src[1],
+                    src[0] + src[2], src[1] + src[2]);
+            canvas.drawBitmap(ad.bitmap, scratchSrcRect, scratchRect,
+                    tilePaint);
+            return;
+        }
+        int[] bases = { BASE_VECTOR, BASE_OSM, BASE_STREET, BASE_SAT };
+        for (int b : bases) {
+            if (b == base) continue;
+            NativeMapTiles.TileData od = tiles.get(
+                    NativeMapTiles.key(b, tz, tx, ty));
+            if (od != null && od.bitmap != null) {
+                canvas.drawBitmap(od.bitmap, null, scratchRect,
+                        tilePaint);
+                return;
+            }
         }
     }
 

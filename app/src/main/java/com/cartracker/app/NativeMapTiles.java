@@ -8,7 +8,6 @@ import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Looper;
 
 import java.io.InputStream;
@@ -22,11 +21,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Native map tile loader (v1.10.74, native-map branch): fetches and
- * caches tile bitmaps on one background thread ("nativemap-tiles"),
- * so the weak head unit never decodes or draws on the UI thread.
+ * caches tile bitmaps on background threads, so the weak head unit
+ * never decodes or draws on the UI thread.
  *
  * - Vector base: bytes from {@link TileServer#tileBytes}, decoded
  *   once with {@link Mvt} (allow-list = style layers + label
@@ -37,11 +40,27 @@ import java.util.Set;
  *   HTTP, 8 s timeout, decoded RGB_565. Three failures inside 5 s
  *   fall back to the vector base — the same rule livemap.html's
  *   onRasterTileError used (3 raster tile errors in 5 s).
- * - Cache: 48 bitmaps (~6 MB at 256x256 RGB_565), LRU. Evicted
- *   bitmaps are NOT recycled: the view may still be drawing one
- *   on the UI thread when the loader drops it, and a recycled
- *   bitmap drawn after recycle crashes. Dropping the reference
- *   lets the GC free the pixels; 48 tiles bounds the live set.
+ * - Cache: 128 bitmaps (~16 MB at 256x256 RGB_565), LRU. A phone
+ *   viewport needs 60-72 tiles (measured on the real
+ *   kerman-z16.pmtiles: portrait 1220x2712 = 66, landscape
+ *   2712x1220 = 60 at z15) — the old 48-tile cache could not hold
+ *   ONE phone viewport, so the loader re-fetched evicted visible
+ *   tiles forever and the map never settled (white patches that
+ *   kept moving). Evicted bitmaps are NOT recycled: the view may
+ *   still be drawing one on the UI thread when the loader drops
+ *   it, and a recycled bitmap drawn after recycle crashes.
+ *   Dropping the reference lets the GC free the pixels; 128
+ *   tiles bounds the live set.
+ * - Loader: 3 worker threads (v1.10.74 fix 2 — was ONE
+ *   HandlerThread). A viewport is 15-72 tiles and the old
+ *   serial loader filled it one tile at a time, so every zoom,
+ *   layer switch and rotation went white until the whole set
+ *   arrived. Decode + rasterise are pure functions of the tile
+ *   bytes (Mvt / NativeMapStyle / NativeMapLabels hold no
+ *   mutable static state) and TileServer.tileBytes is
+ *   thread-safe, so three threads fill a viewport ~3x faster.
+ *   The view also draws cached parent tiles for missing ones
+ *   (see NativeMapView), so a zoom change never blanks.
  * - Failures are cached for 10 s so a dead tile is not re-fetched
  *   every frame while the user pans.
  */
@@ -50,8 +69,18 @@ public final class NativeMapTiles {
     /** Raster tile size in px (Leaflet default, like the page). */
     public static final int TILE_PX = 256;
 
-    /** Bitmap cache size (48 x 256x256 RGB_565 = ~6 MB). */
-    public static final int MAX_CACHED_BITMAPS = 48;
+    /** Bitmap cache size: 128 x 256x256 RGB_565 = ~16 MB. Must
+     * hold a whole phone viewport (66 tiles portrait, 60
+     * landscape at any zoom) plus the previous zoom's parents
+     * the view draws as a fallback — 48 could not even hold one
+     * viewport (see the class comment). */
+    public static final int MAX_CACHED_BITMAPS = 128;
+
+    /** Loader threads (v1.10.74 fix 2 — was 1). Three workers:
+     * the head unit is quad-core, the phone octa-core; decode +
+     * rasterise are CPU-bound pure functions, so three threads
+     * fill a viewport ~3x faster while the UI thread stays free. */
+    public static final int LOADER_THREADS = 3;
 
     /** HTTP timeout for one raster tile (ms). */
     public static final int RASTER_TIMEOUT_MS = 8000;
@@ -125,8 +154,7 @@ public final class NativeMapTiles {
     private final Context ctx;
     private final Listener listener;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final HandlerThread loaderThread;
-    private final Handler loaderHandler;
+    private final ExecutorService loaderPool;
 
     private final Map<String, TileData> cache =
             new LinkedHashMap<String, TileData>(64, 0.75f, true) {
@@ -144,9 +172,18 @@ public final class NativeMapTiles {
     public NativeMapTiles(Context context, Listener listener) {
         this.ctx = context.getApplicationContext();
         this.listener = listener;
-        loaderThread = new HandlerThread("nativemap-tiles");
-        loaderThread.start();
-        loaderHandler = new Handler(loaderThread.getLooper());
+        final AtomicInteger n = new AtomicInteger(0);
+        loaderPool = Executors.newFixedThreadPool(LOADER_THREADS,
+                new ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r,
+                                "nativemap-tiles-"
+                                        + n.incrementAndGet());
+                        t.setPriority(Thread.NORM_PRIORITY - 1);
+                        return t;
+                    }
+                });
     }
 
     public static String key(int base, int z, int x, int y) {
@@ -159,9 +196,21 @@ public final class NativeMapTiles {
         return cache.get(key);
     }
 
-    /** Drop every cached bitmap (base change / active-map change). */
+    /** Drop every cached bitmap (active-map change). */
     public synchronized void clear() {
         cache.clear();
+        clearErrors();
+    }
+
+    /**
+     * Reset only the failure state (base change — v1.10.74 fix 2):
+     * the bitmaps STAY, so the view can draw the previous base's
+     * tiles as a backdrop while the new base loads instead of
+     * going white (the old clear() dropped everything on every
+     * layer switch). The LRU evicts the old base as the new
+     * tiles arrive.
+     */
+    public synchronized void clearErrors() {
         failedAt.clear();
         fallbackFired = false;
         synchronized (rasterErrorTimes) {
@@ -170,7 +219,7 @@ public final class NativeMapTiles {
     }
 
     public void shutdown() {
-        loaderThread.quitSafely();
+        loaderPool.shutdownNow();
     }
 
     /**
@@ -191,7 +240,7 @@ public final class NativeMapTiles {
                 inFlight.add(k);
             }
             final String key = k;
-            loaderHandler.post(new Runnable() {
+            loaderPool.execute(new Runnable() {
                 @Override
                 public void run() {
                     TileData data = load(key, base, offlineMaxZoom);

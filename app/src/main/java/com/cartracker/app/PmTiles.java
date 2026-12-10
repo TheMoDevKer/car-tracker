@@ -47,7 +47,14 @@ public final class PmTiles {
     private final int tileCompression; // 1 = none, 2 = gzip
 
     private Entry[] root;
-    private final Map<Long, Entry[]> leafCache = new HashMap<Long, Entry[]>();
+    // Leaf directories are parsed once and shared across loader
+    // threads (v1.10.74 fix 2): a synchronized map, because
+    // getZxy no longer holds the instance lock — the only
+    // shared-mutable state is this cache, and a double parse of
+    // the same leaf is harmless (last put wins).
+    private final Map<Long, Entry[]> leafCache =
+            java.util.Collections.synchronizedMap(
+                    new HashMap<Long, Entry[]>());
 
     private static final class Entry {
         long tileId;
@@ -94,8 +101,13 @@ public final class PmTiles {
 
     /** Raw (decompressed) tile bytes for z/x/y, or null when the
      * archive has no such tile. Resolves leaf directories up to
-     * 3 deep, like the JS reader. */
-    public synchronized byte[] getZxy(int z, int x, int y) throws IOException {
+     * 3 deep, like the JS reader. Thread-safe (v1.10.74 fix 2):
+     * the directory data is read-only after construction, the
+     * leaf cache is a synchronized map, and the file reads go
+     * through readRange, which locks the RandomAccessFile itself
+     * — so three loader threads can fetch tiles concurrently
+     * and only the short disk reads serialise. */
+    public byte[] getZxy(int z, int x, int y) throws IOException {
         long tileId = zxyToTileId(z, x, y);
         Entry[] dir = root;
         for (int depth = 0; depth <= 3; depth++) {
