@@ -124,30 +124,17 @@ public class MapChromeLayoutTest {
                             + IslandLayout.CHROME_GAP_DP,
                     name + ": north indicator starts below the island"
                             + " + gap");
-            // (v1.10.74 round 8) The tab arrow sits ABOVE the
-            // north indicator (same column, one gap above) when
-            // the centred island clears the right column; on a
-            // narrow map the island covers the column and the
-            // arrow stays in its round-7 slot, left of north in
-            // the top row — never below it (the centre-vertical
-            // panel handle would cover it in landscape).
+            // (v1.10.74 round 13) The tab arrow sits BELOW the
+            // north indicator (same column, one gap below) by
+            // the user's order — the round-8 above-north rule
+            // and its narrow-map fallback are gone.
             check(l.tabArrow != null,
                     name + ": tab arrow exists in driving mode");
-            if (MapChromeLayout.tabArrowAboveNorth(mapWdp)) {
-                check(l.tabArrow.bottom == l.north.top
-                                - MapChromeLayout.ROW_GAP_DP,
-                        name + ": tab arrow sits one gap above north");
-                check(l.tabArrow.right == l.north.right,
-                        name + ": tab arrow shares north's right edge");
-            } else {
-                check(l.tabArrow.top == l.north.top,
-                        name + ": tab arrow shares the north row"
-                                + " (narrow map fallback)");
-                check(l.tabArrow.right == l.north.left
-                                - MapChromeLayout.ROW_GAP_DP,
-                        name + ": tab arrow sits one gap left of north"
-                                + " (narrow map fallback)");
-            }
+            check(l.tabArrow.top == l.north.bottom
+                            + MapChromeLayout.ROW_GAP_DP,
+                    name + ": tab arrow sits one gap below north");
+            check(l.tabArrow.right == l.north.right,
+                    name + ": tab arrow shares north's right edge");
             check(l.tabArrow.width() == MapChromeLayout.TAB_ARROW_DP
                             && l.tabArrow.height()
                                     == MapChromeLayout.TAB_ARROW_DP,

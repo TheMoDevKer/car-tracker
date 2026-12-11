@@ -179,12 +179,16 @@ public class Round8GuardTest {
                 "fillDetailHeader merges date/times with distance"
                         + " on one line");
 
-        // (round 8, item 5) The above-north rule exists in the
-        // chrome geometry (placement itself is asserted in
-        // MapChromeLayoutTest / MapChromeLandscapeTest).
-        check(chrome.contains(
+        // (round 13, supersedes round 8 item 5) The arrow is
+        // BELOW north now, by the user's order — the
+        // above-north rule and its tabArrowAboveNorth helper
+        // are gone; placement is asserted in
+        // MapChromeLayoutTest / MapChromeLandscapeTest.
+        check(!chrome.contains(
                         "public static boolean tabArrowAboveNorth("),
-                "tabArrowAboveNorth helper exists");
+                "tabArrowAboveNorth helper is gone");
+        check(chrome.contains("north.bottom + ROW_GAP_DP"),
+                "tab arrow sits one gap below north");
 
         System.out.println("Round8GuardTest OK (" + checks
                 + " checks)");

@@ -40,7 +40,16 @@ public class RouteSession implements RoutePanelView.Listener,
     }
 
     // ---- Graph catalog (Drive direct links, filled after
-    // the round-12 upload; sizes + SHA-256 from the build) ----
+    // the round-12 upload; sizes + SHA-256 from the build.
+    // Round 13: the graphs were REBUILT with the roundabout
+    // one-way fix (new sizes/SHAs: Kerman 41819792 /
+    // bd5e8774..., backbone 13749032 / adf3cca5...), but the
+    // Drive upload was STOPPED by the user on 2026-12-11
+    // ("گوگل من چکار داری؟!") — Drive still holds the v1
+    // graphs, so this build keeps the v1 sizes/SHAs. Once
+    // the user approves the Drive update, upload the new
+    // versions (same file IDs) and switch these constants
+    // to the round-13 values. ----
     public static final String KERMAN_FILE = "kerman.graph";
     public static final String BACKBONE_FILE = "backbone.graph";
     public static final long KERMAN_SIZE = 42180708L;
@@ -218,6 +227,17 @@ public class RouteSession implements RoutePanelView.Listener,
                 try {
                     loaded = Places.load(ctx.getAssets().open(
                             "places.json"));
+                    // (v1.10.74 round 13) Road + POI names
+                    // (assets/roadnames.json) merge into the
+                    // same search; nearest() still only scans
+                    // settlements, so trip cards are unchanged.
+                    try {
+                        Places roads = Places.load(
+                                ctx.getAssets().open(
+                                        "roadnames.json"));
+                        loaded.merge(roads);
+                    } catch (Exception ignored) {
+                    }
                 } catch (Exception ignored) {
                 }
                 final Places p = loaded;
@@ -297,7 +317,13 @@ public class RouteSession implements RoutePanelView.Listener,
                     ensurePlaces();
                     return;
                 }
-                panel.setSearchResults(places.search(q, 5));
+                // (v1.10.74 round 13) Nearest-first within each
+                // tier: the live GPS fix (when there is one)
+                // orders same-tier matches by distance.
+                boolean fix = map.hasLiveFix();
+                panel.setSearchResults(places.search(q, 5,
+                        fix ? map.getLiveLat() : 0,
+                        fix ? map.getLiveLon() : 0, fix));
             }
         };
         ui.postDelayed(searchRunnable, 150);

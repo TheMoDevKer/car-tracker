@@ -1270,6 +1270,32 @@ grep -q "public void setNavRoute" \
 grep -q "public void setDestPin" \
     app/src/main/java/com/cartracker/app/NativeMapView.java \
     || { echo "FAIL: map must expose setDestPin"; exit 1; }
+# (v1.10.74 round 13) The app is always landscape (user
+# order): all three activities declare it.
+for a in MainActivity ExportActivity LightDanceActivity; do
+    grep -q "android:name=\"\.$a\"" \
+        app/src/main/AndroidManifest.xml \
+        || { echo "FAIL: $a missing from the manifest"; exit 1; }
+done
+[ "$(grep -c 'android:screenOrientation="landscape"' \
+    app/src/main/AndroidManifest.xml)" = "3" ] \
+    || { echo "FAIL: all activities must be landscape-only"; exit 1; }
+# (v1.10.74 round 13) The nav bar lives in the top row in
+# the search box's exact slot (weight 0.48) with a fixed
+# weight sum, so hiding the search + icons in NAV mode
+# leaves the bar exactly where the search box was.
+grep -q "topRow.setWeightSum(1.0f);" \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    || { echo "FAIL: top row must pin its weight sum"; exit 1; }
+[ "$(grep -c 'new LinearLayout.LayoutParams(0, dp(44), 0.48f);' \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java)" = "2" ] \
+    || { echo "FAIL: search box and nav bar must both be 0.48"; exit 1; }
+# (v1.10.74 round 13) Road + POI names are bundled and loaded.
+[ -s app/src/main/assets/roadnames.json ] \
+    || { echo "FAIL: roadnames.json asset missing"; exit 1; }
+grep -q "roadnames.json" \
+    app/src/main/java/com/cartracker/app/RouteSession.java \
+    || { echo "FAIL: session must load roadnames.json"; exit 1; }
 # (v1.10.74 round 12 fix) The panel is built with a null
 # listener in onCreate (the session attaches in
 # setupLiveMap) and its constructor calls setMode(HIDDEN),

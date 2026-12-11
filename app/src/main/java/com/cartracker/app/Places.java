@@ -25,22 +25,31 @@ public final class Places {
 
     public static final class Place {
         public final String name;
-        public final String type; // city | town | village | hamlet
+        public final String type; // city | town | village | hamlet | road | poi
         public final double lat;
         public final double lon;
         public final String english;
         public final long pop;
+        /** Distance from the search reference point in km, or -1
+         * when the search had no reference (round 13). */
+        public final double distKm;
         public Place(String name, String type, double lat, double lon) {
             this(name, type, lat, lon, "", 0);
         }
         public Place(String name, String type, double lat,
                      double lon, String english, long pop) {
+            this(name, type, lat, lon, english, pop, -1);
+        }
+        public Place(String name, String type, double lat,
+                     double lon, String english, long pop,
+                     double distKm) {
             this.name = name;
             this.type = type;
             this.lat = lat;
             this.lon = lon;
             this.english = english;
             this.pop = pop;
+            this.distKm = distKm;
         }
     }
 
@@ -50,14 +59,57 @@ public final class Places {
     private double[] lons;
     private String[] english;
     private long[] pops;
+    /** Entries before the first merge: nearest() only scans
+     * these (cities/towns/villages), so trip cards keep
+     * naming settlements even after road/POI names merge in. */
+    private int cityCount;
 
-    /** Type rank for search: cities first. */
+    /** Type rank for search: cities first, then roads, then POIs. */
     private static int typeRank(String type) {
         if ("city".equals(type)) return 0;
         if ("town".equals(type)) return 1;
         if ("village".equals(type)) return 2;
         if ("hamlet".equals(type)) return 3;
-        return 4;
+        if ("road".equals(type)) return 4;
+        if ("poi".equals(type)) return 5;
+        return 6;
+    }
+
+    /** Merge another list (roads + POIs) into this one. The
+     * merged entries are searchable but excluded from
+     * nearest(), which keeps naming settlements for trip
+     * cards. */
+    public void merge(Places other) {
+        if (other == null || other.names == null
+                || other.names.length == 0) {
+            return;
+        }
+        int n0 = names.length;
+        int n1 = other.names.length;
+        String[] nn = new String[n0 + n1];
+        String[] tt = new String[n0 + n1];
+        double[] la = new double[n0 + n1];
+        double[] lo = new double[n0 + n1];
+        String[] ee = new String[n0 + n1];
+        long[] pp = new long[n0 + n1];
+        System.arraycopy(names, 0, nn, 0, n0);
+        System.arraycopy(types, 0, tt, 0, n0);
+        System.arraycopy(lats, 0, la, 0, n0);
+        System.arraycopy(lons, 0, lo, 0, n0);
+        System.arraycopy(english, 0, ee, 0, n0);
+        System.arraycopy(pops, 0, pp, 0, n0);
+        System.arraycopy(other.names, 0, nn, n0, n1);
+        System.arraycopy(other.types, 0, tt, n0, n1);
+        System.arraycopy(other.lats, 0, la, n0, n1);
+        System.arraycopy(other.lons, 0, lo, n0, n1);
+        System.arraycopy(other.english, 0, ee, n0, n1);
+        System.arraycopy(other.pops, 0, pp, n0, n1);
+        names = nn;
+        types = tt;
+        lats = la;
+        lons = lo;
+        english = ee;
+        pops = pp;
     }
 
     /** Search by name (Persian or Latin), best first: exact
@@ -67,15 +119,32 @@ public final class Places {
      * is fast enough to run per keystroke. Returns at most
      * limit places. */
     public java.util.List<Place> search(String query, int limit) {
+        return search(query, limit, 0, 0, false);
+    }
+
+    /** Search with a reference point (round 13): when hasRef,
+     * the nearest matches come first WITHIN each tier — the
+     * tier still wins (an exact city match beats a nearby
+     * contains-match, so "کرمان" still finds Kerman first),
+     * but among same-tier matches the closest one is first.
+     * Each returned Place carries distKm. Without a fix the
+     * order is the old rank/population order. */
+    public java.util.List<Place> search(String query, int limit,
+            double refLat, double refLon, boolean hasRef) {
         java.util.List<Place> out =
                 new java.util.ArrayList<Place>();
         if (query == null || limit <= 0) return out;
         String q = query.trim();
         if (q.isEmpty()) return out;
         String qLow = q.toLowerCase(java.util.Locale.US);
-        // candidates: {tier 0 exact, 1 prefix, 2 contains, index}
-        java.util.List<int[]> cands =
-                new java.util.ArrayList<int[]>();
+        final double cosLat = hasRef
+                ? Math.cos(Math.toRadians(refLat)) : 0;
+        // candidates: {tier, index, squared equirectangular
+        // distance in degrees^2 from the reference (0 without
+        // a fix)} — same cheap metric as nearest(), no trig
+        // inside the loop.
+        java.util.List<double[]> cands =
+                new java.util.ArrayList<double[]>();
         for (int i = 0; i < names.length; i++) {
             String en = (english == null || english[i] == null)
                     ? "" : english[i];
@@ -92,26 +161,39 @@ public final class Places {
                     && enLow.indexOf(qLow) >= 0)) {
                 tier = 2;
             }
-            if (tier >= 0) cands.add(new int[]{tier, i});
+            if (tier < 0) continue;
+            double d2 = 0;
+            if (hasRef) {
+                double dLat = refLat - lats[i];
+                double dLon = (refLon - lons[i]) * cosLat;
+                d2 = dLat * dLat + dLon * dLon;
+            }
+            cands.add(new double[]{tier, i, d2});
         }
-        cands.sort(new java.util.Comparator<int[]>() {
-            public int compare(int[] x, int[] y) {
-                if (x[0] != y[0]) return x[0] - y[0];
-                int tx = typeRank(types[x[1]]);
-                int ty = typeRank(types[y[1]]);
+        cands.sort(new java.util.Comparator<double[]>() {
+            public int compare(double[] x, double[] y) {
+                if (x[0] != y[0]) return x[0] < y[0] ? -1 : 1;
+                if (hasRef && x[2] != y[2]) {
+                    return x[2] < y[2] ? -1 : 1;
+                }
+                int tx = typeRank(types[(int) x[1]]);
+                int ty = typeRank(types[(int) y[1]]);
                 if (tx != ty) return tx - ty;
-                long popX = pops == null ? 0 : pops[x[1]];
-                long popY = pops == null ? 0 : pops[y[1]];
+                long popX = pops == null ? 0 : pops[(int) x[1]];
+                long popY = pops == null ? 0 : pops[(int) y[1]];
                 if (popX != popY) return popX > popY ? -1 : 1;
-                return names[x[1]].compareTo(names[y[1]]);
+                return names[(int) x[1]]
+                        .compareTo(names[(int) y[1]]);
             }
         });
         for (int i = 0; i < cands.size() && out.size() < limit; i++) {
-            int j = cands.get(i)[1];
+            int j = (int) cands.get(i)[1];
+            double distKm = hasRef
+                    ? 111.32 * Math.sqrt(cands.get(i)[2]) : -1;
             out.add(new Place(names[j], types[j], lats[j],
                     lons[j],
                     english == null ? "" : english[j],
-                    pops == null ? 0 : pops[j]));
+                    pops == null ? 0 : pops[j], distKm));
         }
         return out;
     }
@@ -128,10 +210,13 @@ public final class Places {
      * once, outside the loop). */
     public Place nearest(double lat, double lon) {
         if (names.length == 0) return null;
+        // (round 13) Only the pre-merge entries (settlements):
+        // merged road/POI entries must not rename trip cards.
+        int n = cityCount > 0 ? cityCount : names.length;
         double cosLat = Math.cos(Math.toRadians(lat));
         int best = -1;
         double bestD2 = Double.MAX_VALUE;
-        for (int i = 0; i < names.length; i++) {
+        for (int i = 0; i < n; i++) {
             double dLat = lat - lats[i];
             double dLon = (lon - lons[i]) * cosLat;
             double d2 = dLat * dLat + dLon * dLon;
@@ -205,6 +290,7 @@ public final class Places {
         p.english = en.toArray(new String[0]);
         p.pops = new long[pops.size()];
         for (int k = 0; k < pops.size(); k++) p.pops[k] = pops.get(k);
+        p.cityCount = p.names.length;
         return p;
     }
 

@@ -82,6 +82,8 @@ public class RoutePanelView extends FrameLayout {
 
     private Mode mode = Mode.HIDDEN;
     private LinearLayout topRow;
+    private FrameLayout searchBox;
+    private LinearLayout iconsRow;
     private EditText searchEdit;
     private ImageView searchClear;
     private ImageButton homeBtn;
@@ -158,6 +160,11 @@ public class RoutePanelView extends FrameLayout {
     private void buildTopRow() {
         topRow = new LinearLayout(getContext());
         topRow.setOrientation(LinearLayout.HORIZONTAL);
+        // (v1.10.74 round 13) Fixed weight sum: in NAV mode
+        // the search box + icons hide and the nav bar takes
+        // the search box's exact slot (0.48) — the 0.22 stays
+        // empty at the row's end instead of stretching the bar.
+        topRow.setWeightSum(1.0f);
         LayoutParams lp = new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.TOP;
@@ -167,16 +174,23 @@ public class RoutePanelView extends FrameLayout {
         topRow.setLayoutParams(lp);
         addView(topRow);
 
+        // (v1.10.74 round 13) Spacer for the shrunk island:
+        // the island is ~29% of the screen wide at its minimum
+        // ticker (199 dp on the 683 dp-wide head unit), so the
+        // spacer is 0.30 — the island ends exactly where the
+        // search box starts, next to it, never on top of it.
         View spacer = new View(getContext());
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
-                0, 1, 0.20f);
+                0, 1, 0.30f);
         spacer.setLayoutParams(sp);
         topRow.addView(spacer);
 
-        FrameLayout searchBox = new FrameLayout(getContext());
+        // (v1.10.74 round 13) Search box smaller: 0.48 (was
+        // 0.58) — room for the wider island spacer.
+        searchBox = new FrameLayout(getContext());
         searchBox.setBackground(cardBg());
         LinearLayout.LayoutParams sb =
-                new LinearLayout.LayoutParams(0, dp(44), 0.58f);
+                new LinearLayout.LayoutParams(0, dp(44), 0.48f);
         searchBox.setLayoutParams(sb);
         topRow.addView(searchBox);
 
@@ -233,14 +247,14 @@ public class RoutePanelView extends FrameLayout {
         });
         searchBox.addView(searchClear);
 
-        LinearLayout icons = new LinearLayout(getContext());
-        icons.setOrientation(LinearLayout.HORIZONTAL);
-        icons.setGravity(Gravity.END);
+        iconsRow = new LinearLayout(getContext());
+        iconsRow.setOrientation(LinearLayout.HORIZONTAL);
+        iconsRow.setGravity(Gravity.END);
         LinearLayout.LayoutParams ic =
                 new LinearLayout.LayoutParams(0,
                         LayoutParams.WRAP_CONTENT, 0.22f);
-        icons.setLayoutParams(ic);
-        topRow.addView(icons);
+        iconsRow.setLayoutParams(ic);
+        topRow.addView(iconsRow);
 
         workBtn = iconButton(R.drawable.ic_work, "محل کار");
         workBtn.setOnClickListener(new OnClickListener() {
@@ -257,7 +271,7 @@ public class RoutePanelView extends FrameLayout {
                 if (listener != null) listener.onWorkHold();
             }
         });
-        icons.addView(workBtn);
+        iconsRow.addView(workBtn);
         homeBtn = iconButton(R.drawable.ic_home, "خانه");
         homeBtn.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
@@ -273,14 +287,14 @@ public class RoutePanelView extends FrameLayout {
                 if (listener != null) listener.onHomeHold();
             }
         });
-        icons.addView(homeBtn);
+        iconsRow.addView(homeBtn);
         listBtn = iconButton(R.drawable.ic_list, "نقاط ذخیره‌شده");
         listBtn.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 if (listener != null) listener.onListTap();
             }
         });
-        icons.addView(listBtn);
+        iconsRow.addView(listBtn);
     }
 
     private ImageButton iconButton(int res, String desc) {
@@ -422,7 +436,13 @@ public class RoutePanelView extends FrameLayout {
             final Places.Place p = places.get(i);
             String sub = "city".equals(p.type) ? "شهر"
                     : "town".equals(p.type) ? "شهر"
-                    : "village".equals(p.type) ? "روستا" : "مکان";
+                    : "village".equals(p.type) ? "روستا"
+                    : "road".equals(p.type) ? "جاده" : "مکان";
+            // (v1.10.74 round 13) Distance from the live fix,
+            // when the search had one: "جاده • ۱۲ کیلومتر".
+            if (p.distKm >= 0) {
+                sub += " • " + formatDistKm(p.distKm);
+            }
             resultsBox.addView(resultRow(p.name, sub,
                     R.drawable.ic_pin, RED,
                     new OnClickListener() {
@@ -433,6 +453,16 @@ public class RoutePanelView extends FrameLayout {
             if (i + 1 < n) resultsBox.addView(divider());
         }
         resultsRow.setVisibility(VISIBLE);
+    }
+
+    /** "۱۲ کیلومتر" / "۳۵۰ متر", Persian digits. */
+    private static String formatDistKm(double km) {
+        if (km < 1) {
+            return Coords.fa(Integer.toString((int) (km * 1000)))
+                    + " متر";
+        }
+        String s = String.format(java.util.Locale.US, "%.1f", km);
+        return Coords.fa(s) + " کیلومتر";
     }
 
     public void setSavedList(List<SavedPlaces.Point> custom,
@@ -705,21 +735,29 @@ public class RoutePanelView extends FrameLayout {
         routeChip.setText(text);
     }
 
-    // ---- nav bar ----
-
+    // ---- nav bar: a child of the top row, in the search
+    // box's exact slot (v1.10.74 round 13) ----
     private void buildNavBar() {
         navBar = new LinearLayout(getContext());
         navBar.setOrientation(LinearLayout.HORIZONTAL);
         navBar.setGravity(Gravity.CENTER_VERTICAL);
-        navBar.setBackground(cardBg());
+        // (round 13) Transparent like the trip-review info
+        // bar — the SAME setting ("شفافیت نوار اطلاعات سفر",
+        // default 30%): the map shows through the bar, and
+        // the user's slider controls both bars. Only the
+        // background fades; the text and the X stay opaque.
+        GradientDrawable bg = cardBg();
+        bg.setAlpha(
+                IslandLayout.backgroundAlphaForTransparencyPct(
+                        MainActivity.getTripInfoTransparencyPct(
+                                getContext())));
+        navBar.setBackground(bg);
         navBar.setPadding(dp(16), dp(8), dp(16), dp(8));
-        LayoutParams lp = new LayoutParams(dp(400),
-                LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        // Below the (shrunk, left) island.
-        lp.topMargin = dp(76);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(0, dp(44), 0.48f);
         navBar.setLayoutParams(lp);
-        addView(navBar);
+        navBar.setVisibility(GONE);
+        topRow.addView(navBar);
 
         navRemaining = new TextView(getContext());
         navRemaining.setTextColor(TEXT);
@@ -773,7 +811,14 @@ public class RoutePanelView extends FrameLayout {
         boolean preview = m == Mode.PREVIEW;
         boolean nav = m == Mode.NAV;
         setVisibility(m == Mode.HIDDEN ? GONE : VISIBLE);
-        topRow.setVisibility(select || pick ? VISIBLE : GONE);
+        // (v1.10.74 round 13) In NAV mode the top row stays
+        // and the nav bar replaces the search box in its
+        // exact slot; the search box + icons hide.
+        topRow.setVisibility(select || pick || nav
+                ? VISIBLE : GONE);
+        searchBox.setVisibility(select || pick ? VISIBLE : GONE);
+        iconsRow.setVisibility(select || pick ? VISIBLE : GONE);
+        navBar.setVisibility(nav ? VISIBLE : GONE);
         resultsRow.setVisibility(
                 select && resultsBox.getChildCount() > 0
                         ? VISIBLE : GONE);
@@ -783,7 +828,6 @@ public class RoutePanelView extends FrameLayout {
         startButton.setVisibility(preview ? VISIBLE : GONE);
         cancelX.setVisibility(preview ? VISIBLE : GONE);
         routeChip.setVisibility(preview ? VISIBLE : GONE);
-        navBar.setVisibility(nav ? VISIBLE : GONE);
         if (!select) {
             searchEdit.setText("");
             hideResults();

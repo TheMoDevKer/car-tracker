@@ -208,6 +208,49 @@ public class NativeMapLabelsTest {
             }
         }
 
+        // (v1.10.74 round 13) Perspective labels rotate WITH
+        // the map — no upright forcing, no 180 deg flip. Point
+        // labels: map-frame 0 (fixed to the map), screen
+        // -heading. Street labels: map-frame = tile angle,
+        // screen = angle - heading (may be upside-down — the
+        // user explicitly does not want them forced upright).
+        // The old rule flipped street labels end-for-end as
+        // the heading rotated past vertical, and the placer
+        // popped labels in/out — the map jumped while
+        // navigating in perspective.
+        for (double h : new double[] { 0, 45, 90, 180, 270 }) {
+            check(NativeMapLabels.perspectiveMapRot(false, 30)
+                            == 0,
+                    "perspective point mapRot is 0 at heading " + h);
+            check(NativeMapLabels.perspectiveScreenRot(false, 30, h)
+                            == -h,
+                    "perspective point screenRot is -heading at " + h);
+        }
+        check(NativeMapLabels.perspectiveMapRot(true, 30) == 30,
+                "perspective street mapRot is the tile angle");
+        check(NativeMapLabels.perspectiveScreenRot(true, 30, 90)
+                        == -60,
+                "perspective street screenRot 30 at heading 90 is -60");
+        // No flip: a street at screen -170 stays -170 (the old
+        // screenLabelRot would flip it to +10).
+        check(NativeMapLabels.perspectiveScreenRot(true, 10, 180)
+                        == -170,
+                "perspective street 10 at heading 180 is -170, no flip");
+        check(NativeMapLabels.perspectiveScreenRot(true, 80, 170)
+                        == -90,
+                "perspective street 80 at heading 170 is -90");
+        check(NativeMapLabels.perspectiveScreenRot(true, 80, 0)
+                        == 80,
+                "perspective street 80 at heading 0 is 80");
+        // Map-frame minus heading is the screen angle again.
+        for (double h : new double[] { 0, 45, 90, 180, 270 }) {
+            double m = NativeMapLabels.perspectiveMapRot(true, 30);
+            check(m - h
+                            == NativeMapLabels.perspectiveScreenRot(
+                                    true, 30, h),
+                    "perspective street mapRot - heading is screenRot");
+        }
+
         // Placer: same name within 400 px is too close; beyond
         // it is fine. Higher priority displaces lower; equal
         // priority blocks.

@@ -59,6 +59,63 @@ public class PlacesTest {
                 "city prefix second, got " + s.get(1).name);
         check("خرم‌آباد".equals(s.get(2).name),
                 "contains last, got " + s.get(2).name);
+        // (v1.10.74 round 13) Road + POI names (roadnames.json):
+        // the Kerman-Bam highway is searchable, and fuel
+        // stations are searchable.
+        Places roads = Places.load(
+                new FileInputStream("app/src/main/assets/roadnames.json"));
+        check(roads.size() > 10000,
+                "roadnames loaded, got " + roads.size());
+        java.util.List<Places.Place> rw =
+                roads.search("بزرگراه بم", 5);
+        check(!rw.isEmpty() && "road".equals(rw.get(0).type),
+                "search بزرگراه بم finds a road: "
+                + (rw.isEmpty() ? "-" : rw.get(0).name));
+        java.util.List<Places.Place> fuel =
+                roads.search("پمپ بنزین", 5);
+        check(!fuel.isEmpty() && "poi".equals(fuel.get(0).type),
+                "search پمپ بنزین finds a POI");
+        // Merge: roads become searchable through the city list,
+        // but nearest() still names settlements (trip cards).
+        p.merge(roads);
+        check(p.size() == 45510 + roads.size(),
+                "merge grows the list, got " + p.size());
+        Places.Place k2 = p.nearest(30.2839, 57.0830);
+        check("کرمان".equals(k2.name),
+                "nearest after merge is still کرمان, got " + k2.name);
+        java.util.List<Places.Place> merged =
+                p.search("بزرگراه بم", 5);
+        check(!merged.isEmpty()
+                        && "road".equals(merged.get(0).type),
+                "merged search finds the road");
+        // (v1.10.74 round 13) Nearest-first within a tier: two
+        // same-tier prefix matches — the closer one comes first
+        // when a fix is given; without a fix the old order
+        // (type rank, then population) applies. And the tier
+        // still wins: an exact match far away beats a prefix
+        // match nearby.
+        Places near = Places.parse(
+                "[{\"n\":\"آباد\",\"e\":\"\",\"p\":\"village\",\"lat\":30.30,\"lon\":57.10,\"pop\":\"100\"},"
+                + "{\"n\":\"آبادان\",\"e\":\"\",\"p\":\"city\",\"lat\":30.36,\"lon\":48.26,\"pop\":\"231476\"},"
+                + "{\"n\":\"آبادانک\",\"e\":\"\",\"p\":\"village\",\"lat\":30.29,\"lon\":57.09,\"pop\":\"50\"}]");
+        java.util.List<Places.Place> nf =
+                near.search("آباد", 5, 30.28, 57.08, true);
+        check(nf.size() == 3, "near search finds 3, got " + nf.size());
+        check("آباد".equals(nf.get(0).name),
+                "exact tier first even with a fix, got " + nf.get(0).name);
+        check("آبادانک".equals(nf.get(1).name),
+                "nearer prefix second, got " + nf.get(1).name);
+        check("آبادان".equals(nf.get(2).name),
+                "farther prefix last, got " + nf.get(2).name);
+        check(nf.get(1).distKm >= 0 && nf.get(1).distKm < 5,
+                "distKm is set and small for the near match: "
+                + nf.get(1).distKm);
+        java.util.List<Places.Place> noFix = near.search("آباد", 5);
+        check("آبادان".equals(noFix.get(1).name),
+                "without a fix the city prefix stays second, got "
+                + noFix.get(1).name);
+        check(noFix.get(0).distKm < 0,
+                "distKm is -1 without a fix");
         System.out.println("PlacesTest: " + checks + " checks passed");
     }
 }

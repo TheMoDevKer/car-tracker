@@ -1909,10 +1909,26 @@ public class NativeMapView extends View {
             // map-frame rotation is screenRot + heading: the
             // canvas rotation cancels the heading part and the
             // perspective shears the text like the map itself.
-            double localRot = NativeMapLabels.screenLabelRot(
-                    lb.isStreet(), lb.angle, heading);
-            double mapRot = NativeMapLabels.mapFrameRot(
-                    localRot, heading);
+            // (v1.10.74 round 13) Under perspective the labels
+            // rotate WITH the map instead: no upright forcing,
+            // no 180 deg flip — see
+            // NativeMapLabels.perspectiveMapRot. The upright
+            // rule made street labels flip end-for-end as the
+            // heading rotated, and the placer popped labels in
+            // and out: the map jumped while navigating.
+            double localRot;
+            double mapRot;
+            if (persp != null) {
+                localRot = NativeMapLabels.perspectiveScreenRot(
+                        lb.isStreet(), lb.angle, heading);
+                mapRot = NativeMapLabels.perspectiveMapRot(
+                        lb.isStreet(), lb.angle);
+            } else {
+                localRot = NativeMapLabels.screenLabelRot(
+                        lb.isStreet(), lb.angle, heading);
+                mapRot = NativeMapLabels.mapFrameRot(
+                        localRot, heading);
+            }
             NativeMapLabels.Rect rect = new NativeMapLabels.Rect(sx, sy,
                     tw + 4 * density,
                     Math.ceil(fontPx * 1.25) + 4 * density, localRot);
@@ -1950,7 +1966,9 @@ public class NativeMapView extends View {
                     // like the other labels; drawn inside the
                     // warped layer with map-frame rotation
                     // heading (screen-upright), like a point
-                    // label.
+                    // label. (Round 13) Under perspective the
+                    // boundary names rotate with the map too
+                    // (mapRot 0), like every other label.
                     if (persp != null) {
                         double[] m = NativeMapMath.applyHomography(
                                 persp, sx, sy);
@@ -1970,7 +1988,9 @@ public class NativeMapView extends View {
                                     province ? "province" : "county",
                                     0, tz),
                             sx, sy, fontPx, 0, tw, sp[0], sp[1],
-                            NativeMapLabels.mapFrameRot(0, heading)));
+                            persp != null ? 0
+                                    : NativeMapLabels.mapFrameRot(
+                                            0, heading)));
                 }
             }
         }

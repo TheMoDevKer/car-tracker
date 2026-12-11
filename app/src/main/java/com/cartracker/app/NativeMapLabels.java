@@ -458,6 +458,36 @@ public final class NativeMapLabels {
     }
 
     /**
+     * Map-frame rotation for a label under perspective
+     * (v1.10.74 round 13): labels rotate WITH the map — no
+     * upright forcing, no 180 deg flip. Point labels sit
+     * unrotated in the map frame (0); street labels sit at
+     * their tile angle. On screen they turn with the map and
+     * may end up upside-down — the user explicitly does not
+     * want them forced upright. The old rule made street
+     * labels flip end-for-end as the heading rotated past
+     * vertical, and the placer popped labels in and out —
+     * the map visibly jumped while navigating.
+     */
+    public static double perspectiveMapRot(boolean isStreet,
+            double ang) {
+        return isStreet ? ang : 0;
+    }
+
+    /**
+     * Screen-space rotation of a label under perspective
+     * (round 13): the on-screen angle of a map-fixed label —
+     * the rotation the collision rect is drawn with, so it
+     * matches the glyphs. Point labels: -heading; street
+     * labels: tile angle minus heading. No flip into
+     * [-90, 90].
+     */
+    public static double perspectiveScreenRot(boolean isStreet,
+            double ang, double heading) {
+        return isStreet ? ang - heading : -heading;
+    }
+
+    /**
      * Per-frame placer: holds the names and boxes already shown
      * this frame. One instance per draw; the view feeds it labels
      * in priority order and draws the ones it accepts.

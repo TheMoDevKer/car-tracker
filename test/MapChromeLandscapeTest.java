@@ -123,26 +123,15 @@ public class MapChromeLandscapeTest {
                     name + ": tab arrow clears the seek bar");
             check(!MapChromeLayout.overlaps(l.tabArrow, l.north),
                     name + ": tab arrow clears the north indicator");
-            // (v1.10.74 round 8) The tab arrow sits ABOVE the
-            // north indicator (same column, one gap above) when
-            // the centred island clears the right column; on a
-            // narrow map it stays in its round-7 slot, left of
-            // north in the top row.
-            if (MapChromeLayout.tabArrowAboveNorth(mapWdp)) {
-                check(l.tabArrow.bottom == l.north.top
-                                - MapChromeLayout.ROW_GAP_DP,
-                        name + ": tab arrow sits one gap above north");
-                check(l.tabArrow.right == l.north.right,
-                        name + ": tab arrow shares north's right edge");
-            } else {
-                check(l.tabArrow.top == l.north.top,
-                        name + ": tab arrow shares the north row"
-                                + " (narrow map fallback)");
-                check(l.tabArrow.right == l.north.left
-                                - MapChromeLayout.ROW_GAP_DP,
-                        name + ": tab arrow sits one gap left of north"
-                                + " (narrow map fallback)");
-            }
+            // (v1.10.74 round 13) The tab arrow sits BELOW the
+            // north indicator (same column, one gap below) by
+            // the user's order — the round-8 above-north rule
+            // and its narrow-map fallback are gone.
+            check(l.tabArrow.top == l.north.bottom
+                            + MapChromeLayout.ROW_GAP_DP,
+                    name + ": tab arrow sits one gap below north");
+            check(l.tabArrow.right == l.north.right,
+                    name + ": tab arrow shares north's right edge");
         } else {
             check(l.tabArrow == null,
                     name + ": no tab arrow in normal mode");
@@ -181,23 +170,9 @@ public class MapChromeLandscapeTest {
         checkLandscape("head unit landscape driving", 1024, 600, 1.5f,
                 true);
 
-        // (v1.10.74 round 8) The above-north rule itself: the
-        // island (max 419 dp wide, centred) clears the arrow
-        // column at mapWdp >= 527 — the head unit (682 dp)
-        // and phone landscape (986 dp) put the arrow above
-        // north; phone portrait (444 dp) does not, so the
-        // arrow falls back to the round-7 slot left of north.
-        check(MapChromeLayout.tabArrowAboveNorth(986),
-                "tab arrow above north on phone landscape (986 dp)");
-        check(MapChromeLayout.tabArrowAboveNorth(682),
-                "tab arrow above north on the head unit (682 dp)");
-        check(!MapChromeLayout.tabArrowAboveNorth(444),
-                "tab arrow left of north on phone portrait (444 dp)");
-        check(MapChromeLayout.tabArrowAboveNorth(526),
-                "tab arrow above north at the 526 dp threshold");
-        check(!MapChromeLayout.tabArrowAboveNorth(525),
-                "tab arrow left of north just below threshold"
-                        + " (525 dp)");
+        // (v1.10.74 round 13) The tab arrow is below north at
+        // every width now — the above-north rule and its
+        // tabArrowAboveNorth threshold are gone with it.
 
         // The safety net: button rects must never leave the
         // container, even for an absurdly short box (a stale

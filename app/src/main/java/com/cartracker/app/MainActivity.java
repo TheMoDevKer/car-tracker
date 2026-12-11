@@ -1630,15 +1630,17 @@ public class MainActivity extends Activity {
     }
 
     /** (v1.10.74 round 12) Route flow opened/closed: the
-     * island pins left + shrinks while open (0.1 / 0.2) so
-     * it never covers the search box or the preview card,
-     * and the info-panel menu closes. Restores centre on
-     * close (the map re-reports its fracs on next layout). */
+     * island pins left + shrinks while open (0.1 / 0.3, round
+     * 13: the panel's island spacer is 0.30 now, so the
+     * island's right edge matches it) so it never covers the
+     * search box or the preview card, and the info-panel menu
+     * closes. Restores centre on close (the map re-reports
+     * its fracs on next layout). */
     private void onRouteFlowActive(boolean active) {
         routeIslandOverride = active;
         if (active) {
             setPanelMenuOpen(false);
-            setIslandMapFracs(0.1, 0.2);
+            setIslandMapFracs(0.1, 0.3);
         } else {
             setIslandMapFracs(0.5, 1.0);
         }
