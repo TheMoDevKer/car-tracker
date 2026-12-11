@@ -49,10 +49,28 @@ import java.util.PriorityQueue;
  * two graphs are transfer points. It tries the single-graph
  * route first, then origin-graph -> transfer -> dest-graph
  * through the 3 nearest shared nodes on each side.
+ *
+ * <h2>Destination edge snap (v1.10.74 round 16)</h2>
+ * The destination is snapped to its nearest road EDGE, not
+ * the nearest node: graph nodes sit only at intersections
+ * (degree-2 chains are collapsed), so the nearest node to
+ * a mid-block alley address is an intersection 30-170 m
+ * away and the route used to stop there, never entering
+ * the alley. {@link #routeToDest(int, double, double)}
+ * routes to the nearer end of the nearest edge and extends
+ * the polyline along that edge to the pin, so the route
+ * ends AT the destination. The straight hop from the edge
+ * to the pin is charged at walking speed, so plan() prefers
+ * the route whose road passes nearest the pin (the alley,
+ * not a parallel main road).
  */
 public class RouteGraph {
     /** Max snap distance from a point to the graph (m). */
     public static final double MAX_SNAP_M = 1000.0;
+    /** Walking speed (km/h) charged for the straight final
+     * metres from a road to the destination pin (round 16):
+     * the pin is a place on/near the road, not on it. */
+    public static final int WALK_KMH = 5;
     /** Grid cell for the nearest-node index (degrees). */
     private static final double CELL_DEG = 0.02;
     /** Fastest road speed, for the A* heuristic (km/h). */
@@ -248,6 +266,242 @@ public class RouteGraph {
         return -1;
     }
 
+    /** Snap of a point onto its nearest road edge (round 16). */
+    private static class EdgeSnap {
+        int edge;
+        int fromNode;
+        int toNode;
+        double projLat;
+        double projLon;
+        /** From-node -> projection, along the edge (m). */
+        double distAlongM;
+        /** Edge polyline length (m, planar). */
+        double polyLenM;
+        int cls;
+        /** Projection -> point, straight line (m). */
+        double gapM;
+    }
+
+    /** Nearest road edge to a point, or null beyond
+     * MAX_SNAP_M. The edge's from-node may sit up to its
+     * own length away while the edge passes close by, so
+     * nodes are prefiltered at MAX_SNAP_M + 1000 m and
+     * rings 0..1 (cells are 0.02 deg) cover them all. */
+    private EdgeSnap nearestEdge(double lat, double lon) {
+        EdgeSnap best = null;
+        double bestD = MAX_SNAP_M;
+        for (int ring = 0; ring <= 1; ring++) {
+            for (int dla = -ring; dla <= ring; dla++) {
+                for (int dlo = -ring; dlo <= ring; dlo++) {
+                    if (Math.max(Math.abs(dla), Math.abs(dlo))
+                            != ring) {
+                        continue;
+                    }
+                    List<Integer> cell = grid.get(
+                            cellKeyAt(lat, lon, dla, dlo));
+                    if (cell == null) continue;
+                    for (int n : cell) {
+                        double nd = haversineM(lat, lon,
+                                nodeLat[n] / 1e7,
+                                nodeLon[n] / 1e7);
+                        if (nd > MAX_SNAP_M + 1000.0) continue;
+                        for (int e = offsets[n];
+                                e < offsets[n + 1]; e++) {
+                            EdgeSnap s = snapEdge(e, n, lat, lon);
+                            if (s != null && s.gapM < bestD) {
+                                bestD = s.gapM;
+                                best = s;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Snap a point onto one directed edge: the closest
+     * point of the edge's polyline (from-node, shapes,
+     * to-node), in a local planar frame around the point.
+     * Returns null when the projection is beyond
+     * MAX_SNAP_M. */
+    private EdgeSnap snapEdge(int e, int fromNode,
+                              double lat, double lon) {
+        ArrayList<double[]> pts = edgePolyline(e, false);
+        double cosLat = Math.cos(Math.toRadians(lat));
+        double bestD2 = Double.MAX_VALUE;
+        double bestAlong = 0;
+        double bestPx = 0;
+        double bestPy = 0;
+        double along = 0;
+        double total = 0;
+        for (int i = 0; i + 1 < pts.size(); i++) {
+            double[] a = pts.get(i);
+            double[] b = pts.get(i + 1);
+            double ax = Math.toRadians(a[1] - lon) * cosLat
+                    * 6371000.0;
+            double ay = Math.toRadians(a[0] - lat) * 6371000.0;
+            double bx = Math.toRadians(b[1] - lon) * cosLat
+                    * 6371000.0;
+            double by = Math.toRadians(b[0] - lat) * 6371000.0;
+            double dx = bx - ax;
+            double dy = by - ay;
+            double len2 = dx * dx + dy * dy;
+            double segLen = Math.sqrt(len2);
+            double t = len2 == 0 ? 0
+                    : -(ax * dx + ay * dy) / len2;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+            double px = ax + t * dx;
+            double py = ay + t * dy;
+            double d2 = px * px + py * py;
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                bestAlong = along + t * segLen;
+                bestPx = px;
+                bestPy = py;
+            }
+            along += segLen;
+            total += segLen;
+        }
+        double gap = Math.sqrt(bestD2);
+        if (gap > MAX_SNAP_M) return null;
+        EdgeSnap s = new EdgeSnap();
+        s.edge = e;
+        s.fromNode = fromNode;
+        s.toNode = edgeTo[e];
+        s.projLat = lat + Math.toDegrees(bestPy / 6371000.0);
+        s.projLon = lon + Math.toDegrees(
+                bestPx / (6371000.0 * cosLat));
+        s.distAlongM = bestAlong;
+        s.polyLenM = total;
+        s.cls = edgeClass[e] & 0xFF;
+        s.gapM = gap;
+        return s;
+    }
+
+    /** An edge's polyline in travel order: from-node,
+     * shape points, to-node (reversed when reverse). */
+    private ArrayList<double[]> edgePolyline(int e,
+                                             boolean reverse) {
+        ArrayList<double[]> pts = new ArrayList<double[]>();
+        int from = edgeFrom(e);
+        int to = edgeTo[e];
+        pts.add(new double[]{nodeLat[from] / 1e7,
+                nodeLon[from] / 1e7});
+        int ss = edgeShapeStart[e];
+        int sc = edgeShapeCount[e] & 0xFFFF;
+        if (ss >= 0 && sc > 0) {
+            for (int i = 0; i < sc; i++) {
+                pts.add(new double[]{shapeLat[ss + i] / 1e7,
+                        shapeLon[ss + i] / 1e7});
+            }
+        }
+        pts.add(new double[]{nodeLat[to] / 1e7,
+                nodeLon[to] / 1e7});
+        if (reverse) java.util.Collections.reverse(pts);
+        return pts;
+    }
+
+    /** True when a directed edge from -> to exists. */
+    private boolean hasEdge(int from, int to) {
+        for (int e = offsets[from]; e < offsets[from + 1]; e++) {
+            if (edgeTo[e] == to) return true;
+        }
+        return false;
+    }
+
+    /** Append a point unless it duplicates the route's
+     * last point (within ~0.1 m): the destination pin
+     * often IS a node, and the extension must not double
+     * it. */
+    private static void addPoint(Route r, double lat,
+                                 double lon) {
+        int n = r.points.size();
+        if (n > 0) {
+            double[] last = r.points.get(n - 1);
+            if (Math.abs(last[0] - lat) < 1e-6
+                    && Math.abs(last[1] - lon) < 1e-6) {
+                return;
+            }
+        }
+        r.points.add(new double[]{lat, lon});
+    }
+
+    /** Fastest route from a node to a point, ending AT the
+     * point (round 16): the destination is snapped to its
+     * nearest road edge and the route extends along that
+     * edge to the pin, so it reaches into the alley
+     * instead of stopping at the nearest intersection
+     * node. Falls back to node routing when no edge snaps
+     * or neither approach is reachable. */
+    public Route routeToDest(int fromNode, double destLat,
+                             double destLon) {
+        EdgeSnap snap = nearestEdge(destLat, destLon);
+        if (snap == null) {
+            int to = nearestNode(destLat, destLon);
+            if (to < 0) return null;
+            return routeNodes(fromNode, to);
+        }
+        // Approach via the edge's from-node (always legal).
+        Route best = approach(fromNode, snap, false,
+                destLat, destLon);
+        // Approach via the edge's to-node (only when the
+        // street is two-way: a reverse edge must exist).
+        if (hasEdge(snap.toNode, snap.fromNode)) {
+            Route alt = approach(fromNode, snap, true,
+                    destLat, destLon);
+            if (alt != null && (best == null
+                    || alt.timeS < best.timeS)) {
+                best = alt;
+            }
+        }
+        if (best != null) return best;
+        int to = nearestNode(destLat, destLon);
+        if (to < 0) return null;
+        return routeNodes(fromNode, to);
+    }
+
+    /** One approach to a snapped destination: A* to the
+     * nearer end of the edge, then along the edge to the
+     * projection and the straight hop to the pin. */
+    private Route approach(int fromNode, EdgeSnap snap,
+                           boolean reverse, double destLat,
+                           double destLon) {
+        int approachNode = reverse ? snap.toNode : snap.fromNode;
+        Route r = routeNodes(fromNode, approachNode);
+        if (r == null) return null;
+        double targetAlong = reverse
+                ? (snap.polyLenM - snap.distAlongM)
+                : snap.distAlongM;
+        if (targetAlong > 1.0) {
+            ArrayList<double[]> poly = edgePolyline(snap.edge,
+                    reverse);
+            double along = 0;
+            for (int i = 0; i + 1 < poly.size(); i++) {
+                double[] a = poly.get(i);
+                double[] b = poly.get(i + 1);
+                double segLen = haversineM(a[0], a[1],
+                        b[0], b[1]);
+                if (along + segLen >= targetAlong) {
+                    addPoint(r, snap.projLat, snap.projLon);
+                    break;
+                }
+                addPoint(r, b[0], b[1]);
+                along += segLen;
+            }
+        } else {
+            addPoint(r, snap.projLat, snap.projLon);
+        }
+        addPoint(r, destLat, destLon);
+        double extLen = targetAlong + snap.gapM;
+        r.distanceM += Math.round(extLen);
+        r.timeS += (long) (targetAlong * 36
+                / SPEEDS_KMH[snap.cls] / 10)
+                + (long) (snap.gapM * 36 / WALK_KMH / 10);
+        return r;
+    }
+
     /** A route: polyline points, totals, and the graph it
      * came from (for multi-graph legs). */
     public static class Route {
@@ -358,13 +612,14 @@ public class RouteGraph {
         return (int) (m / (MAX_SPEED_KMH * 1000.0 / 3600.0) * 10);
     }
 
-    /** Fastest route between two points (snapped), or null. */
+    /** Fastest route between two points (snapped), or null.
+     * The route ends AT the destination pin (round 16 edge
+     * snap), not at the nearest intersection node. */
     public Route routePoints(double lat1, double lon1,
                              double lat2, double lon2) {
         int from = nearestNode(lat1, lon1);
-        int to = nearestNode(lat2, lon2);
-        if (from < 0 || to < 0) return null;
-        return routeNodes(from, to);
+        if (from < 0) return null;
+        return routeToDest(from, lat2, lon2);
     }
 
     /** Nodes of this graph that also exist in another graph
@@ -427,7 +682,9 @@ public class RouteGraph {
                     int s1b = b.nearestNode(a.nodeLat(s1),
                             a.nodeLon(s1));
                     if (s1b < 0) continue;
-                    Route leg2 = b.routeNodes(s1b, to);
+                    // (round 16) the destination leg ends AT
+                    // the pin (edge snap), like routePoints.
+                    Route leg2 = b.routeToDest(s1b, lat2, lon2);
                     if (leg2 == null) continue;
                     // leg1 ends at s1; leg2 starts at s1b
                     // (the same point) — join without doubling.

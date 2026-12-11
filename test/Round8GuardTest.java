@@ -181,20 +181,31 @@ public class Round8GuardTest {
                 "fillDetailHeader merges date/times with distance"
                         + " on one line");
 
-        // (round 14, supersedes round 13 item 3 and round 8
-        // item 5) The tab arrow is at the BOTTOM of the map
-        // now — never on the global progress bar — and the
-        // ROUTING button sits above north instead. The
-        // tabArrowAboveNorth helper stays gone; placement is
-        // asserted in MapChromeLayoutTest /
+        // (round 16, supersedes round 14) The right column
+        // moved ONE ROW DOWN: the routing button sits at
+        // topRow (where north was) and north one row below
+        // it; the panel handle is smaller (36x72) and
+        // anchored below north. The tab arrow stays at the
+        // BOTTOM of the map — never on the global progress
+        // bar. The tabArrowAboveNorth helper stays gone;
+        // placement is asserted in MapChromeLayoutTest /
         // MapChromeLandscapeTest.
         check(!chrome.contains(
                         "public static boolean tabArrowAboveNorth("),
                 "tabArrowAboveNorth helper is gone");
-        check(!chrome.contains("north.bottom + ROW_GAP_DP"),
-                "tab arrow is no longer below north");
-        check(chrome.contains("north.top - ROW_GAP_DP - ROUTE_BTN_DP"),
-                "routing button sits one gap above north");
+        check(!chrome.contains(
+                        "north.top - ROW_GAP_DP - ROUTE_BTN_DP"),
+                "routing button no longer sits above north");
+        check(chrome.contains("topRow + ROUTE_BTN_DP + ROW_GAP_DP"),
+                "north sits one row below the routing button");
+        check(chrome.contains("north.bottom + ROW_GAP_DP"),
+                "panel handle sits one gap below north");
+        check(chrome.contains("HANDLE_H_DP = 72"),
+                "panel handle is 72 dp tall");
+        check(container.contains("placeRect(handleView, l.handle)"),
+                "panel handle is placed by the chrome layout");
+        check(container.contains("dp(36), dp(72)"),
+                "panel handle is created 36x72");
         check(chrome.contains("bottomEdge - TAB_ARROW_DP"),
                 "tab arrow sits at the bottom of the map");
         check(container.contains("routeBtn.setOnClickListener"),

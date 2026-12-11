@@ -1366,6 +1366,39 @@ grep -q "tickerShrinkDpForOverlap" \
 grep -q '"street"' \
     app/src/main/java/com/cartracker/app/RoutePanelView.java \
     || { echo "FAIL: street results need the خیابان subtitle"; exit 1; }
+# (v1.10.74 round 16) The route must end AT the destination
+# pin: the destination snaps to its nearest road EDGE (not
+# the nearest intersection node) and the route extends along
+# that edge into the alley; the straight hop to the pin is
+# charged at walking speed so the alley route wins over a
+# parallel main road. And the right column dropped one row:
+# the routing button sits at topRow, north one row below it,
+# and the info-panel handle is smaller (36x72) below north.
+grep -q "routeToDest" \
+    app/src/main/java/com/cartracker/app/RouteGraph.java \
+    || { echo "FAIL: router must end routes at the pin (routeToDest)"; exit 1; }
+grep -q "nearestEdge" \
+    app/src/main/java/com/cartracker/app/RouteGraph.java \
+    || { echo "FAIL: router must snap the destination to an edge"; exit 1; }
+grep -q "WALK_KMH" \
+    app/src/main/java/com/cartracker/app/RouteGraph.java \
+    || { echo "FAIL: final metres to the pin must cost walking speed"; exit 1; }
+grep -q "b.routeToDest(s1b, lat2, lon2)" \
+    app/src/main/java/com/cartracker/app/RouteGraph.java \
+    || { echo "FAIL: multi-graph destination leg must end at the pin"; exit 1; }
+grep -q "topRow + ROUTE_BTN_DP + ROW_GAP_DP" \
+    app/src/main/java/com/cartracker/app/MapChromeLayout.java \
+    || { echo "FAIL: north must sit one row below the routing button"; exit 1; }
+if grep -q "north.top - ROW_GAP_DP - ROUTE_BTN_DP" \
+    app/src/main/java/com/cartracker/app/MapChromeLayout.java; then
+    echo "FAIL: routing button must no longer sit above north"; exit 1;
+fi
+grep -q "HANDLE_H_DP = 72" \
+    app/src/main/java/com/cartracker/app/MapChromeLayout.java \
+    || { echo "FAIL: panel handle must be 72 dp tall"; exit 1; }
+grep -q "placeRect(handleView, l.handle)" \
+    app/src/main/java/com/cartracker/app/NativeMapContainer.java \
+    || { echo "FAIL: panel handle must be placed by the chrome layout"; exit 1; }
 # (v1.10.74 round 12 fix) The panel is built with a null
 # listener in onCreate (the session attaches in
 # setupLiveMap) and its constructor calls setMode(HIDDEN),

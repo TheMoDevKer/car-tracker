@@ -102,6 +102,18 @@ public class RouteGraphTest {
                 shapeStart, shapeCount, cls});
     }
 
+    /** True when the route passes through a point. */
+    static boolean containsPt(RouteGraph.Route r,
+                              double lat, double lon) {
+        for (double[] p : r.points) {
+            if (Math.abs(p[0] - lat) < 1e-9
+                    && Math.abs(p[1] - lon) < 1e-9) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static void main(String[] args) {
         // ---- diamond graph: fast way round beats the
         // direct slow road ----
@@ -204,6 +216,100 @@ public class RouteGraphTest {
         RouteGraph.Route no = RouteGraph.plan(graphs,
                 0, 0, 0.5, 0.5);
         check(no == null, "no route when nothing snaps");
+
+        // ---- round 16: destination edge snap — the route
+        // ends AT a mid-block alley pin, not at the nearest
+        // intersection node ----
+        // Main road (primary) M0 (0,0) - J (0,0.0005) -
+        // M1 (0,0.001); alley (residential) J - A1
+        // (0.0005,0.0005) - A2 (0.001,0.0005), two-way.
+        int[][] nodes3 = {
+                {0, 0}, {0, 10000}, {0, 5000},
+                {5000, 5000}, {10000, 5000}
+        };
+        List<int[]> edges3 = new ArrayList<int[]>();
+        twoWay(edges3, 0, 2, 56, 2, -1, 0); // M0-J primary
+        twoWay(edges3, 2, 1, 56, 2, -1, 0); // J-M1 primary
+        twoWay(edges3, 2, 3, 56, 6, -1, 0); // J-A1 residential
+        twoWay(edges3, 3, 4, 56, 6, -1, 0); // A1-A2 residential
+        RouteGraph g3 = RouteGraph.load(build(nodes3,
+                edges3.toArray(new int[0][]), new int[0][]));
+        // Mid-block pin on the alley A1-A2.
+        RouteGraph.Route alley = g3.routePoints(0, 0,
+                0.00075, 0.0005);
+        check(alley != null, "alley route found");
+        double[] last = alley.points.get(
+                alley.points.size() - 1);
+        eq(last[0], 0.00075, 1e-9,
+                "alley route ends at the pin lat");
+        eq(last[1], 0.0005, 1e-9,
+                "alley route ends at the pin lon");
+        check(containsPt(alley, 0.0005, 0.0005),
+                "alley route passes the alley node A1");
+        check(alley.distanceM >= 135 && alley.distanceM <= 145,
+                "alley route distance includes the alley leg ("
+                        + alley.distanceM + ")");
+
+        // ---- round 16: the pin's nearest NODE is on a
+        // parallel main road, but its nearest EDGE is the
+        // alley — the route must still enter the alley ----
+        // Main road (primary) P0 (0,0.0008) - E
+        // (0.001,0.0008) - P1 (0.002,0.0008); long alley
+        // (residential) Q0 (0,0) - Q1 (0.002,0) with one
+        // connector Q0-P0; pin at the alley midpoint.
+        int[][] nodes4 = {
+                {0, 8000}, {10000, 8000}, {20000, 8000},
+                {0, 0}, {20000, 0}
+        };
+        List<int[]> edges4 = new ArrayList<int[]>();
+        twoWay(edges4, 0, 1, 111, 2, -1, 0); // P0-E primary
+        twoWay(edges4, 1, 2, 111, 2, -1, 0); // E-P1 primary
+        twoWay(edges4, 3, 4, 222, 6, -1, 0); // Q0-Q1 alley
+        twoWay(edges4, 3, 0, 89, 6, -1, 0); // Q0-P0 link
+        RouteGraph g4 = RouteGraph.load(build(nodes4,
+                edges4.toArray(new int[0][]), new int[0][]));
+        // Sanity: the pin's nearest node really is the
+        // main-road node E (89 m), not an alley node (111 m).
+        eq(g4.nearestNode(0.001, 0), 1,
+                "pin snaps to main-road node");
+        RouteGraph.Route alley2 = g4.routePoints(0, 0.0008,
+                0.001, 0);
+        check(alley2 != null, "wrong-snap alley route found");
+        double[] last2 = alley2.points.get(
+                alley2.points.size() - 1);
+        eq(last2[0], 0.001, 1e-9,
+                "wrong-snap route ends at pin lat");
+        eq(last2[1], 0.0, 1e-9,
+                "wrong-snap route ends at pin lon");
+        check(containsPt(alley2, 0, 0),
+                "wrong-snap route enters the alley via Q0");
+        check(!containsPt(alley2, 0.001, 0.0008),
+                "wrong-snap route does not end on the main road");
+
+        // ---- round 16: one-way alley — the route must
+        // approach from the legal end, never backwards ----
+        List<int[]> edges5 = new ArrayList<int[]>();
+        twoWay(edges5, 0, 2, 56, 2, -1, 0);
+        twoWay(edges5, 2, 1, 56, 2, -1, 0);
+        edges5.add(new int[]{2, 3, tds(56, 6), 56, -1, 0, 6});
+        edges5.add(new int[]{3, 4, tds(56, 6), 56, -1, 0, 6});
+        RouteGraph g5 = RouteGraph.load(build(nodes3,
+                edges5.toArray(new int[0][]), new int[0][]));
+        RouteGraph.Route oneWay = g5.routePoints(0, 0,
+                0.00075, 0.0005);
+        check(oneWay != null, "one-way alley route found");
+        double[] last3 = oneWay.points.get(
+                oneWay.points.size() - 1);
+        eq(last3[0], 0.00075, 1e-9,
+                "one-way route ends at pin lat");
+        eq(last3[1], 0.0005, 1e-9,
+                "one-way route ends at pin lon");
+        check(containsPt(oneWay, 0.0005, 0.0005),
+                "one-way route approaches from A1");
+        check(!containsPt(oneWay, 0.001, 0.0005),
+                "one-way route never enters from A2");
+        check(g5.routePoints(0.00075, 0.0005, 0, 0) == null,
+                "one-way alley cannot be left backwards");
 
         System.out.println("RouteGraphTest: " + checks
                 + " checks passed");

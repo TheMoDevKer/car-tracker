@@ -27,7 +27,8 @@ import android.widget.TextView;
  * driving tab now, full width — the map tab was deleted and the
  * music player + info panel + queue list are a tab of their own,
  * so there is no music page inside this container any more and
- * no pager (dots) to mirror. The handle (‹ پنل, 36x120 dp)
+ * no pager (dots) to mirror. The handle (‹ پنل, 36x72 dp,
+ * below the north row since round 16)
  * toggles the driving tab's slide-in info-panel menu instead.
  *
  * Behaviour ported from livemap.html:
@@ -468,6 +469,10 @@ public class NativeMapContainer extends FrameLayout {
         placeRect(northBtn, l.north);
         placeRect(tabArrowBtn, l.tabArrow);
         placeRect(routeBtn, l.routeBtn);
+        // (v1.10.74 round 16) the info-panel handle is
+        // placed here too now (36x72, below the north row),
+        // not centre-vertical.
+        placeRect(handleView, l.handle);
         // (v1.10.74 round 5) The layers menu is the ScrollView
         // wrapping layersPanel — its height is min(content,
         // visible space) so the whole menu shows in landscape
@@ -843,11 +848,15 @@ public class NativeMapContainer extends FrameLayout {
         addView(phoneChip, clp);
 
         // Handle (JS: #pagerHandle — driving only, right edge,
-        // vertically centred, 36x120). (Round 5) It toggles the
-        // driving tab's slide-in info-panel menu now — «پنل»,
-        // chevron ‹ closed / › open — instead of the music page,
-        // which is a tab of its own. Opening the panel menu also
-        // dismisses the layers menu.
+        // 36x72). (Round 5) It toggles the driving tab's
+        // slide-in info-panel menu now — «پنل», chevron ‹
+        // closed / › open — instead of the music page, which
+        // is a tab of its own. (Round 16) it is smaller
+        // (was 36x120, centre-vertical) and positioned by
+        // layoutChromeForMode below the north row, so the
+        // routing button + north could drop one row.
+        // Opening the panel menu also dismisses the layers
+        // menu.
         handleView = new LinearLayout(context);
         handleView.setOrientation(LinearLayout.VERTICAL);
         handleView.setGravity(Gravity.CENTER);
@@ -857,8 +866,8 @@ public class NativeMapContainer extends FrameLayout {
         hBg.setCornerRadii(radii);
         handleView.setBackgroundDrawable(hBg);
         handleView.setVisibility(View.GONE);
-        handleLp = new LayoutParams(dp(36), dp(120));
-        handleLp.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
+        handleLp = new LayoutParams(dp(36), dp(72));
+        handleLp.gravity = Gravity.TOP | Gravity.LEFT;
         addView(handleView, handleLp);
         chevronView = new TextView(context);
         chevronView.setText("‹");

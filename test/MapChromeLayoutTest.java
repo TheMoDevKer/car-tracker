@@ -38,10 +38,11 @@ public class MapChromeLayoutTest {
      * map tab was deleted), so the island is centred on 0.5
      * with right edge 1.0 in both modes — the old 75%
      * driving model (centre 0.375, right 0.75) was stale
-     * since round 5 and is fixed here (round 14: the routing
-     * button sits above the island's bottom edge, so its
-     * horizontal clearance against the island only holds
-     * under the real full-width model). */
+     * since round 5 and is fixed here (round 16: the
+     * routing button + north moved one row down and sit
+     * below the island's bottom edge now, but the island's
+     * horizontal extent still decides the top chrome's
+     * clearance, so the real full-width model stays). */
     static MapChromeLayout.Rect islandRect(int screenWpx, float density,
             boolean driving, float fontScale) {
         int ticker = IslandLayout.tickerWidthDpForMap(density, screenWpx,
@@ -85,9 +86,10 @@ public class MapChromeLayoutTest {
         MapChromeLayout.Rect seek = seekRect(mapWdp, mapHdp);
         MapChromeLayout.Rect[] buttons = { l.myLoc, l.zoomIn, l.zoomOut,
                 l.layersBtn, l.phoneChip, l.north, l.tabArrow,
-                l.routeBtn };
+                l.routeBtn, l.handle };
         String[] names = { "myLoc", "zoomIn", "zoomOut", "layersBtn",
-                "phoneChip", "north", "tabArrow", "routeBtn" };
+                "phoneChip", "north", "tabArrow", "routeBtn",
+                "handle" };
         for (int i = 0; i < buttons.length; i++) {
             MapChromeLayout.Rect b = buttons[i];
             if (b == null) continue;
@@ -126,20 +128,27 @@ public class MapChromeLayoutTest {
             check(l.phoneChip == null,
                     name + ": phone chip hidden in driving mode");
             // (v1.10.74 round 6) The north indicator sits
-            // top-right, below the island like the zoom buttons.
+            // top-right, below the island like the zoom
+            // buttons. (Round 16) the column moved ONE ROW
+            // DOWN: north sits one row below topRow (where
+            // the routing button is now).
             check(l.north != null,
                     name + ": north indicator exists in driving mode");
-            check(l.north.top >= island.bottom
-                            + IslandLayout.CHROME_GAP_DP,
-                    name + ": north indicator starts below the island"
-                            + " + gap");
+            check(l.north.top == island.bottom
+                            + IslandLayout.CHROME_GAP_DP
+                            + MapChromeLayout.ROUTE_BTN_DP
+                            + MapChromeLayout.ROW_GAP_DP,
+                    name + ": north indicator sits one row below"
+                            + " the routing button");
+            check(l.north.right == mapWdp - MapChromeLayout.EDGE_DP,
+                    name + ": north indicator shares the right edge");
             // (v1.10.74 round 14) The tab arrow sits at the
             // BOTTOM of the map now — bottom-right, its bottom
             // edge one bottom margin above the seek bar, never
             // on the global progress bar — by the user's order,
-            // superseding the round-13 below-north rule. The
-            // routing button sits ABOVE the north indicator
-            // (same column, one gap above) at every real width.
+            // superseding the round-13 below-north rule.
+            // (Round 16) the routing button sits at topRow
+            // (where north was) instead of above north.
             check(l.tabArrow != null,
                     name + ": tab arrow exists in driving mode");
             check(l.tabArrow.bottom
@@ -156,9 +165,9 @@ public class MapChromeLayoutTest {
             check(l.routeBtn != null,
                     name + ": routing button exists in driving mode");
             if (mapWdp < MapChromeLayout.ROUTE_BTN_NARROW_W_DP) {
-                // Narrow map: the island could reach the button
-                // above north, so it goes LEFT of north instead
-                // (same row as north, below the island).
+                // Narrow map: the button goes LEFT of north
+                // instead (same row as north, below the island),
+                // as before — the column still dropped one row.
                 check(l.routeBtn.right == l.north.left
                                 - MapChromeLayout.ROW_GAP_DP,
                         name + ": narrow routing button sits left of"
@@ -167,10 +176,10 @@ public class MapChromeLayoutTest {
                         name + ": narrow routing button shares north's"
                                 + " top edge");
             } else {
-                check(l.routeBtn.bottom == l.north.top
-                                - MapChromeLayout.ROW_GAP_DP,
-                        name + ": routing button sits one gap above"
-                                + " north");
+                check(l.routeBtn.top == island.bottom
+                                + IslandLayout.CHROME_GAP_DP,
+                        name + ": routing button sits at topRow"
+                                + " (where north was)");
                 check(l.routeBtn.right == l.north.right,
                         name + ": routing button shares north's right"
                                 + " edge");
@@ -179,6 +188,21 @@ public class MapChromeLayoutTest {
                             && l.routeBtn.height()
                                     == MapChromeLayout.ROUTE_BTN_DP,
                     name + ": routing button is 44x44");
+            // (v1.10.74 round 16) The info-panel handle is
+            // smaller (36x72, was 36x120) and anchored below
+            // the north row instead of centre-vertical.
+            check(l.handle != null,
+                    name + ": panel handle exists in driving mode");
+            check(l.handle.width() == MapChromeLayout.HANDLE_W_DP
+                            && l.handle.height()
+                                    == MapChromeLayout.HANDLE_H_DP,
+                    name + ": panel handle is 36x72");
+            check(l.handle.top == l.north.bottom
+                            + MapChromeLayout.ROW_GAP_DP,
+                    name + ": panel handle sits one gap below north");
+            check(l.handle.right == mapWdp,
+                    name + ": panel handle is flush with the right"
+                            + " edge");
         } else {
             check(l.zoomIn == null && l.zoomOut == null,
                     name + ": no zoom buttons in normal mode");
@@ -188,6 +212,8 @@ public class MapChromeLayoutTest {
                     name + ": no tab arrow in normal mode");
             check(l.routeBtn == null,
                     name + ": no routing button in normal mode");
+            check(l.handle == null,
+                    name + ": no panel handle in normal mode");
             // (v1.10.74 round 6) In normal mode the north
             // indicator sits below the phone chip, in the slot
             // the chip reserves even when it is hidden, so it
@@ -237,10 +263,11 @@ public class MapChromeLayoutTest {
         checkCombo("head unit driving", 1024, 600, 1.5f, true);
 
         // (v1.10.74 round 14) The routing button's narrow
-        // threshold is exact: at 526 dp the island (at most
-        // 419 dp wide, centred) reaches the button above
-        // north, so it goes left of north; at 527 dp it
-        // clears it and stays above north.
+        // threshold is exact: at 526 dp it goes left of
+        // north; at 527 dp it stays in the right column.
+        // (Round 16) the column dropped one row, so at 527
+        // dp the button sits at topRow (where north was)
+        // with north one row below it.
         int islandBottom = IslandLayout.islandBottomDp(1.3f);
         MapChromeLayout.Layout narrow =
                 MapChromeLayout.layout(true, 526, 400, islandBottom,
@@ -255,9 +282,13 @@ public class MapChromeLayoutTest {
                         MapChromeLayout.MYLOC_W_DP,
                         MapChromeLayout.LAYERS_W_DP,
                         MapChromeLayout.CHIP_W_DP);
-        check(wide.routeBtn.bottom == wide.north.top
-                        - MapChromeLayout.ROW_GAP_DP,
-                "527 dp map: routing button stays above north");
+        check(wide.routeBtn.top == islandBottom
+                        + IslandLayout.CHROME_GAP_DP,
+                "527 dp map: routing button sits at topRow");
+        check(wide.north.top == wide.routeBtn.bottom
+                        + MapChromeLayout.ROW_GAP_DP,
+                "527 dp map: north sits one row below the routing"
+                        + " button");
         System.out.println("MapChromeLayoutTest OK (" + checks
                 + " checks)");
     }

@@ -109,9 +109,9 @@ public class MapChromeLandscapeTest {
         // the map, clear of the island and the seek bar, and
         // clear of the other buttons. In normal mode it is
         // null (it only exists on the driving tab).
-        // (v1.10.74 round 14) The routing button sits ABOVE
-        // the north indicator in driving mode (same column,
-        // one gap above); null in normal mode.
+        // (v1.10.74 round 14) The routing button sits at
+        // topRow in driving mode (where north was, round 16)
+        // with north one row below it; null in normal mode.
         if (driving) {
             check(l.tabArrow != null, name + ": tab arrow exists");
             check(MapChromeLayout.inside(l.tabArrow, mapWdp, mapHdp),
@@ -152,17 +152,41 @@ public class MapChromeLandscapeTest {
             check(!MapChromeLayout.overlaps(l.routeBtn, l.north),
                     name + ": routing button clears the north"
                             + " indicator");
-            check(l.routeBtn.bottom == l.north.top
-                            - MapChromeLayout.ROW_GAP_DP,
-                    name + ": routing button sits one gap above north");
+            check(l.routeBtn.top == island.bottom
+                            + IslandLayout.CHROME_GAP_DP,
+                    name + ": routing button sits at topRow (where"
+                            + " north was)");
+            check(l.north.top == l.routeBtn.bottom
+                            + MapChromeLayout.ROW_GAP_DP,
+                    name + ": north sits one row below the routing"
+                            + " button");
             check(l.routeBtn.right == l.north.right,
                     name + ": routing button shares north's right"
                             + " edge");
+            // (v1.10.74 round 16) The info-panel handle is
+            // smaller (36x72) and anchored below the north row.
+            check(l.handle != null, name + ": panel handle exists");
+            check(MapChromeLayout.inside(l.handle, mapWdp, mapHdp),
+                    name + ": panel handle inside the map");
+            check(l.handle.width() == MapChromeLayout.HANDLE_W_DP
+                            && l.handle.height()
+                                    == MapChromeLayout.HANDLE_H_DP,
+                    name + ": panel handle is 36x72");
+            check(l.handle.top == l.north.bottom
+                            + MapChromeLayout.ROW_GAP_DP,
+                    name + ": panel handle sits one gap below north");
+            check(!MapChromeLayout.overlaps(l.handle, l.north),
+                    name + ": panel handle clears the north"
+                            + " indicator");
+            check(!MapChromeLayout.overlaps(l.handle, l.tabArrow),
+                    name + ": panel handle clears the tab arrow");
         } else {
             check(l.tabArrow == null,
                     name + ": no tab arrow in normal mode");
             check(l.routeBtn == null,
                     name + ": no routing button in normal mode");
+            check(l.handle == null,
+                    name + ": no panel handle in normal mode");
         }
         check(MapChromeLayout.inside(l.myLoc, mapWdp, mapHdp),
                 name + ": my-location inside the map (" + l.myLoc.left
