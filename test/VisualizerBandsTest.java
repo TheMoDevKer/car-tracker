@@ -72,13 +72,20 @@ public class VisualizerBandsTest {
         float[] mx = VisualizerBands.toBands(mixed, 44100, 1024);
         check(mx[0] > 0f && mx[1] > 0f && mx[2] > 0f,
                 "one bin per band -> all bands read");
-        // (v1.10.50) PEAK scaling: one loud bin lights its
-        // band fully no matter how wide the band is — the
-        // old mean scaling diluted the wide bands, so this
-        // ordering (low > mid > high) must NOT hold any
-        // more: all three read the same peak level.
-        check(mx[0] > 0.7f && mx[1] > 0.7f && mx[2] > 0.7f,
-                "one loud bin per band -> all bands loud, got "
+        // (v1.10.74 round 20, mean power) One loud bin
+        // lights its band, but a WIDE band reads lower
+        // than a narrow one for the same single bin — by
+        // design: mean power measures the band's total
+        // power, and one bin is a small share of a
+        // 419-bin high band (0.55) but a big share of a
+        // 6-bin low band (0.88). Real high-band content
+        // is broadband (many bins lit) and reads high.
+        // The old peak comment ("all three read the same
+        // level") belonged to the peak map; the energy
+        // sum read 1.0 everywhere and pinned the wide
+        // bands — that is the bug round 20 fixes.
+        check(mx[0] > 0.8f && mx[1] > 0.6f && mx[2] > 0.5f,
+                "one loud bin per band -> all bands read, got "
                         + mx[0] + "/" + mx[1] + "/" + mx[2]);
 
         // A louder bin reads louder than a quiet one.
@@ -165,6 +172,23 @@ public class VisualizerBandsTest {
         check(sparse[0] > 0.2f,
                 "sparse tone lights band 0, got " + sparse[0]);
 
+        // (v1.10.74 round 20) REGRESSION — a wide band
+        // full of MODEST content must not pin at 1.0:
+        // band 15 holds ~79 bins; every one at magnitude
+        // 10 is real but modest content. Mean power 100
+        // reads ~0.66. The round-19 raw energy sum read
+        // ~1.0 here (79 bins x 100 summed to near full
+        // scale), so those columns filled up almost at
+        // once on ordinary music while the narrow bass
+        // bands read normally.
+        float[] wide = VisualizerBands.toSpectrum(
+                bandFrame(1024, 200, 279, 10, 0), 44100, 1024);
+        check(wide[15] > 0.5f && wide[15] < 0.8f,
+                "wide band modest content reads ~0.66, got "
+                        + wide[15]);
+        check(wide[15] < 0.9f,
+                "wide band does not pin at full height");
+
         // (v1.10.50) DC / Nyquist per the documented
         // layout: fft[0] is DC (band 0), fft[1] is Nyquist
         // (Fs/2, above 12 kHz, ignored). Nyquist alone
@@ -239,11 +263,12 @@ public class VisualizerBandsTest {
 
         // The reported bug, end to end: a 1-LSB FFT frame
         // maps to raw bands well above 0 on the dB map
-        // (band 0 reads ~0.31 from the DC energy alone —
-        // the old peak map read ~0.18 — and the old gate
-        // opened on them and the normaliser amplified them
-        // to ~0.9), but with the gate closed the published
-        // bands are all zero — the dance stays flat.
+        // (band 0 reads ~0.34 from the DC + bin-1 mean
+        // power alone — the old peak map read ~0.18 — and
+        // the old gate opened on them and the normaliser
+        // amplified them to ~0.9), but with the gate
+        // closed the published bands are all zero — the
+        // dance stays flat.
         float[] noiseSp = VisualizerBands.toSpectrum(silence1,
                 44100, 1024);
         check(noiseSp[0] > 0.1f,

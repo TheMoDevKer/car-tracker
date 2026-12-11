@@ -703,29 +703,35 @@ fi
     app/src/main/java/com/cartracker/app/*.java \
     || { echo "FAIL: the old 3-band light-dance helpers must be gone"; exit 1; }
 echo "Light-dance spectrum guards: 16 log-spaced bands + phone FFT + dance permission note"
-# (v1.10.50, energy v1.10.74 round 19) One column worked:
-# the Visualizer FFT was read with the wrong layout AND the
-# bands were mean-scaled, so one loud bin in a 79-bin band
-# read 1/79th as loud as the same bin in a 1-bin band and
+# (v1.10.50, energy v1.10.74 round 19, mean power
+# v1.10.74 round 20) One column worked: the Visualizer
+# FFT was read with the wrong layout AND the bands were
+# mean-scaled, so one loud bin in a 79-bin band read
+# 1/79th as loud as the same bin in a 1-bin band and
 # only the bass column moved. The fix: the documented FFT
 # layout (fft[0] DC, fft[1] Nyquist, bin k at
-# fft[2k]/fft[2k+1], k * Fs / n) and per-band ENERGY
-# (sum of squared magnitudes, Parseval), dB-mapped — on
-# both the local Visualizer path and the phone
-# SpectrumAnalyzer — plus a once-per-second spectrum line
-# in the diagnostics log so the live bands are visible
-# instead of guessed. (Round 19: peak bin -> energy, dB
-# floor -48 -> -60 — the peak jumped 3-6 dB between
-# frames with no real change, so the bars twitched.)
-grep -q "levelForEnergy" \
+# fft[2k]/fft[2k+1], k * Fs / n) and per-band MEAN POWER
+# (sum of squared magnitudes divided by the band's bin
+# count, Parseval), dB-mapped — on both the local
+# Visualizer path and the phone SpectrumAnalyzer — plus a
+# once-per-second spectrum line in the diagnostics log so
+# the live bands are visible instead of guessed. (Round
+# 19: peak bin -> energy, dB floor -48 -> -60 — the peak
+# jumped 3-6 dB between frames with no real change, so
+# the bars twitched. Round 20: energy sum -> mean power
+# — the raw sum pinned the wide bands, so some columns
+# filled up almost at once. Mean power is NOT the old
+# mean-magnitude bug: it divides the SQUARED magnitudes,
+# so one loud bin still reads clearly.)
+grep -q "levelForMeanPower" \
     app/src/main/java/com/cartracker/app/VisualizerBands.java \
-    || { echo "FAIL: Visualizer bands must use the energy dB map"; exit 1; }
+    || { echo "FAIL: Visualizer bands must use the mean-power dB map"; exit 1; }
 grep -q "DB_FLOOR" \
     app/src/main/java/com/cartracker/app/VisualizerBands.java \
     || { echo "FAIL: Visualizer bands must have a dB floor"; exit 1; }
-grep -q "levelForEnergy" \
+grep -q "levelForMeanPower" \
     app/src/main/java/com/cartracker/app/SpectrumAnalyzer.java \
-    || { echo "FAIL: phone spectrum must use the energy dB map"; exit 1; }
+    || { echo "FAIL: phone spectrum must use the mean-power dB map"; exit 1; }
 ! grep -q "sum\[band\] += mag" \
     app/src/main/java/com/cartracker/app/VisualizerBands.java \
     app/src/main/java/com/cartracker/app/SpectrumAnalyzer.java \
@@ -1459,6 +1465,18 @@ grep -q "lowLevelWeighted" \
 grep -q "globalFollower" \
     app/src/main/java/com/cartracker/app/BandNormalizer.java \
     || { echo "FAIL: normaliser global mix missing"; exit 1; }
+# (v1.10.74 round 20) The wide bands must read MEAN
+# power, not the raw energy sum: the sum pinned the
+# wide bands (a treble band holds ~90 bins, so modest
+# content summed to full scale and those columns
+# filled up almost at once). Both FFT paths divide the
+# band energy by the band's bin count.
+grep -q "count\[band\]++" \
+    app/src/main/java/com/cartracker/app/VisualizerBands.java \
+    || { echo "FAIL: Visualizer bands must divide by bin count"; exit 1; }
+grep -q "count\[band\]++" \
+    app/src/main/java/com/cartracker/app/SpectrumAnalyzer.java \
+    || { echo "FAIL: phone spectrum must divide by bin count"; exit 1; }
 grep -q "topRow + ROUTE_BTN_DP + ROW_GAP_DP" \
     app/src/main/java/com/cartracker/app/MapChromeLayout.java \
     || { echo "FAIL: north must sit one row below the routing button"; exit 1; }
