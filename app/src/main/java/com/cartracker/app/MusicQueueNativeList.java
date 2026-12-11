@@ -141,11 +141,18 @@ public class MusicQueueNativeList {
      * yet — the next show always scrolls. (Round 18) a
      * track missing from the shown list is NOT terminal
      * any more — it retries on the next tick, so it is
-     * never marked here. firstShowPending makes the next
+     * never marked here. (Round 21) lastScrolledIdentity
+     * is the same memory for the title+artist fallback:
+     * when the queue id does not resolve, the list
+     * scrolls to the row it matched by title+artist and
+     * remembers THAT identity instead (the id memory is
+     * cleared to -2, since the id is not authoritative
+     * for this track). firstShowPending makes the next
      * scroll instant (the list just appeared); it is
      * consumed by any terminal decision and kept while
      * deferring. */
     private long lastScrolledActiveId = -2;
+    private String lastScrolledIdentity = null;
     private boolean firstShowPending = false;
     /** True while the RecyclerView scroll state is
      * DRAGGING or SETTLING (a fling, or our own smooth
@@ -344,6 +351,7 @@ public class MusicQueueNativeList {
         // (v1.10.60) The next show scrolls to the playing
         // song again, even if it is the same track.
         lastScrolledActiveId = -2;
+        lastScrolledIdentity = null;
         firstShowPending = false;
         container.setVisibility(View.GONE);
     }
@@ -409,36 +417,65 @@ public class MusicQueueNativeList {
         recyclerView.post(scrollAttemptRunnable);
     }
 
-    /** (v1.10.60) Scroll-to-playing, one attempt. Fires
-     * only on page-show and on an actual activeId change
-     * (lastScrolledActiveId remembers the track already
-     * handled — an identical tick returns at once, so
-     * the v1.10.59 no-change rule is untouched). The
-     * decision itself is the pure MusicQueueScroll
-     * .decide(): nothing playing / already fully visible
-     * is terminal (marked, never retried for this track);
-     * the user scrolling — or having dragged within 3 s
-     * — is transient (not marked, the next tick retries
-     * once they stop). (Round 18) a track missing from
-     * the shown list is transient too, never terminal:
-     * its row may arrive with the next page or refresh,
-     * and the scroll must fire then. Not laid out yet,
-     * or no data yet, also retries on the next tick.
+    /** (v1.10.60) Scroll-to-playing, one attempt. The
+     * playing row is resolved by queue id first, then
+     * (v1.10.74 round 21) by the playing track's
+     * title+artist from the player state — the phone's
+     * player may not expose a queue id at all (activeId
+     * -1) even though the row IS in the list, so the id
+     * lookup failed forever and the list never scrolled,
+     * although the user could find the song by scrolling
+     * manually. The attempt fires on page-show, on a
+     * track change, AND (round 21) again for the same
+     * track once the user has been idle for a while and
+     * the row is off-screen: the old rule fired only on
+     * show/change, so once a track was scrolled to (or
+     * skipped as already visible) and the user browsed
+     * away, the list sat wherever the browse left it
+     * forever. The idle re-scroll never yanks mid-browse
+     * (it needs 10 s with no touch, and decide() still
+     * applies its 3 s suppression). Not laid out yet, or
+     * no data yet, retries on the next tick.
      * firstShowPending makes the scroll instant; a track
      * change smooth-scrolls, unless the jump is far
      * (over 40 rows), which jumps instantly too. */
     private void attemptScrollToPlaying() {
         if (!shown) return;
+        long now = System.currentTimeMillis();
         long activeId = adapter.getActiveId();
-        if (activeId == lastScrolledActiveId) return;
-        if (activeId < 0) {
-            // Nothing playing: terminal for this state.
-            lastScrolledActiveId = activeId;
-            firstShowPending = false;
-            return;
-        }
-        int pos = adapter.shownPositionOf(activeId);
+        // Resolve the playing row: by id, then by
+        // title+artist. The identity (title\1artist) is
+        // only set when the fallback actually matched —
+        // it is the "already handled" key for that path.
+        int pos = activeId >= 0
+                ? adapter.shownPositionOf(activeId) : -1;
+        String identity = null;
         if (pos < 0) {
+            try {
+                PlayerRouter.State st =
+                        PlayerRouter.snapshot(appCtx);
+                if (st != null && st.hasTrack()) {
+                    pos = adapter.shownPositionOfTitleArtist(
+                            st.title, st.artist);
+                    if (pos >= 0) {
+                        identity = st.title + "\u0001"
+                                + st.artist;
+                    }
+                }
+            } catch (Exception ignored) {
+                // No player state: fall through to the
+                // missing-row path below.
+            }
+        }
+        if (pos < 0) {
+            // Nothing playing at all (no id, no track in
+            // the player state): terminal for this state.
+            if (activeId < 0 && identity == null) {
+                lastScrolledActiveId = activeId;
+                lastScrolledIdentity = null;
+                firstShowPending = false;
+                return;
+            }
             // (v1.10.74 round 18) NEVER terminal any more:
             // the old code marked the track done here, so
             // a song beyond the loaded pages (phone source:
@@ -455,7 +492,6 @@ public class MusicQueueNativeList {
             if (MusicQueueScroll.decideMissing(hasMore)
                     == MusicQueueScroll.Missing.REQUEST_MORE
                     && adapter.getItemCount() > 0) {
-                long now = System.currentTimeMillis();
                 if (now - lastRequestMoreMs
                         >= LOAD_MORE_DEBOUNCE_MS) {
                     lastRequestMoreMs = now;
@@ -480,10 +516,27 @@ public class MusicQueueNativeList {
             fullyVisible = child.getTop() >= top
                     && child.getBottom() <= bottom;
         }
+        boolean handled = identity != null
+                ? identity.equals(lastScrolledIdentity)
+                : activeId == lastScrolledActiveId;
+        if (handled) {
+            // Already scrolled to this track: stay put
+            // while the row is visible or the user is
+            // still browsing — but come back to it once
+            // they have been idle for a while and the row
+            // is off-screen (round 21, see the method
+            // comment). Otherwise this tick is done.
+            if (fullyVisible) return;
+            if (userScrolling
+                    || !MusicQueueScroll.idleLongEnough(
+                            lastUserTouchMs, now)) {
+                return;
+            }
+            // Fall through: re-scroll to the playing row.
+        }
         MusicQueueScroll.Decision d = MusicQueueScroll
                 .decide(pos, fullyVisible, userScrolling,
-                        lastUserTouchMs,
-                        System.currentTimeMillis());
+                        lastUserTouchMs, now);
         if (d == MusicQueueScroll.Decision.SKIP_RETRY) {
             // The user is scrolling (or just did): keep
             // firstShowPending and do not mark — the next
@@ -491,7 +544,7 @@ public class MusicQueueNativeList {
             return;
         }
         if (d == MusicQueueScroll.Decision.SKIP_DONE) {
-            lastScrolledActiveId = activeId;
+            markDone(activeId, identity);
             firstShowPending = false;
             return;
         }
@@ -516,8 +569,24 @@ public class MusicQueueNativeList {
             scroller.setTargetPosition(pos);
             layoutManager.startSmoothScroll(scroller);
         }
-        lastScrolledActiveId = activeId;
+        markDone(activeId, identity);
         firstShowPending = false;
+    }
+
+    /** (v1.10.74 round 21) Remember the track this list
+     * last scrolled to (or terminally skipped): by queue
+     * id when the id resolved, by title+artist identity
+     * when the fallback matched. The other memory is
+     * cleared, since only one path is authoritative for
+     * the current track. */
+    private void markDone(long activeId, String identity) {
+        if (identity != null) {
+            lastScrolledIdentity = identity;
+            lastScrolledActiveId = -2;
+        } else {
+            lastScrolledActiveId = activeId;
+            lastScrolledIdentity = null;
+        }
     }
 
     /** A smooth scroller that lands the target row in the

@@ -86,6 +86,36 @@ public class MusicQueueModelTest {
                 MusicQueueModel.formatDuration(-5000L)),
                 "negative formats 0:00");
 
+        // (v1.10.74 round 21) Playing-row lookup by
+        // title+artist: the fallback when the queue id
+        // does not resolve (the phone's player may not
+        // expose one, activeId -1, even though the row
+        // IS in the list).
+        check(MusicQueueModel.positionOfTitleArtist(
+                lib, "Song Two", "Artist B") == 1,
+                "title+artist finds the row");
+        check(MusicQueueModel.positionOfTitleArtist(
+                lib, "آهنگ دوم", "خواننده الف") == 3,
+                "persian title+artist finds the row");
+        check(MusicQueueModel.positionOfTitleArtist(
+                lib, "Song Two", "") == 1,
+                "empty artist still matches by title");
+        check(MusicQueueModel.positionOfTitleArtist(
+                lib, "Song Two", "Someone Else") == -1,
+                "wrong artist does not match");
+        check(MusicQueueModel.positionOfTitleArtist(
+                lib, "No Such Song", "Artist B") == -1,
+                "wrong title does not match");
+        check(MusicQueueModel.positionOfTitleArtist(
+                lib, "", "Artist B") == -1,
+                "empty title never matches");
+        check(MusicQueueModel.positionOfTitleArtist(
+                lib, null, null) == -1,
+                "null title never matches");
+        check(MusicQueueModel.positionOfTitleArtist(
+                null, "Song Two", "Artist B") == -1,
+                "null list never matches");
+
         System.out.println("MusicQueueModelTest OK (" + checks
                 + " checks)");
     }

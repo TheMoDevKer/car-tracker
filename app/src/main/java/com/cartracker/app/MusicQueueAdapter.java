@@ -219,6 +219,17 @@ public class MusicQueueAdapter
         return positionOf(id);
     }
 
+    /** (v1.10.74 round 21) Position of the playing row
+     * by title + artist in the SHOWN list — the fallback
+     * when the queue id does not resolve (the phone's
+     * player may not expose one). Delegates to the pure
+     * MusicQueueModel lookup. */
+    public int shownPositionOfTitleArtist(String title,
+                                          String artist) {
+        return MusicQueueModel.positionOfTitleArtist(
+                shown, title, artist);
+    }
+
     /** Search query from the web input ("" = no filter). */
     public void setQuery(String q) {
         String next = q == null ? "" : q;

@@ -1433,6 +1433,28 @@ if grep -q "Filtered out of the current view, or not in" \
     app/src/main/java/com/cartracker/app/MusicQueueNativeList.java; then
     echo "FAIL: missing playing row must not be terminally skipped"; exit 1;
 fi
+# (v1.10.74 round 21) The list must follow the playing
+# song even when the queue id does not resolve (the
+# phone's player may not expose one, activeId -1, even
+# though the row IS in the list): fall back to the
+# playing track's title+artist. And a track already
+# scrolled to must come back once the user has been
+# idle for a while and the row is off-screen — the old
+# rule fired only on show/change, so after the user
+# browsed away the list sat wherever the browse left
+# it forever.
+grep -q "positionOfTitleArtist" \
+    app/src/main/java/com/cartracker/app/MusicQueueModel.java \
+    || { echo "FAIL: title+artist playing-row lookup missing"; exit 1; }
+grep -q "shownPositionOfTitleArtist" \
+    app/src/main/java/com/cartracker/app/MusicQueueNativeList.java \
+    || { echo "FAIL: list must fall back to title+artist lookup"; exit 1; }
+grep -q "idleLongEnough" \
+    app/src/main/java/com/cartracker/app/MusicQueueNativeList.java \
+    || { echo "FAIL: list must re-scroll after the user is idle"; exit 1; }
+grep -q "IDLE_RESCROLL_MS" \
+    app/src/main/java/com/cartracker/app/MusicQueueScroll.java \
+    || { echo "FAIL: idle re-scroll window missing"; exit 1; }
 grep -q "audible = lp.visualizerAudible();" \
     app/src/main/java/com/cartracker/app/PlayerRouter.java \
     || { echo "FAIL: local dance must use the real audibility gate"; exit 1; }

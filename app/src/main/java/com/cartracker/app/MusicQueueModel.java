@@ -43,6 +43,46 @@ public final class MusicQueueModel {
         return out;
     }
 
+    /** Position of the playing row by title + artist in a
+     * shown list, -1 when it is not there. (v1.10.74 round
+     * 21) Fallback for the scroll-to-playing lookup: the
+     * phone's player may not expose a queue id at all
+     * (activeId -1) even though the row IS in the list —
+     * the id lookup then fails forever and the list never
+     * scrolls, although the user can find the song by
+     * scrolling manually. The title + artist come from
+     * the same MediaSession description as the queue
+     * rows, so an exact match (trimmed) identifies the
+     * row; the artist may be empty on either side (a
+     * player that reports no artist still matches by
+     * title alone). An empty title never matches. The
+     * first match wins: two identical title+artist rows
+     * (the same song twice in a queue) are
+     * indistinguishable by this lookup, and the id
+     * lookup — which runs first — is authoritative
+     * whenever it resolves. Never throws. */
+    public static int positionOfTitleArtist(
+            List<QueueCodec.Item> shown, String title,
+            String artist) {
+        if (shown == null) return -1;
+        String t = title == null ? "" : title.trim();
+        if (t.isEmpty()) return -1;
+        String a = artist == null ? "" : artist.trim();
+        for (int i = 0; i < shown.size(); i++) {
+            QueueCodec.Item it = shown.get(i);
+            if (it == null) continue;
+            String itTitle = it.title == null
+                    ? "" : it.title.trim();
+            if (!itTitle.equals(t)) continue;
+            String itArtist = it.artist == null
+                    ? "" : it.artist.trim();
+            if (!a.isEmpty() && !itArtist.isEmpty()
+                    && !itArtist.equals(a)) continue;
+            return i;
+        }
+        return -1;
+    }
+
     /** Duration as the page shows it (livemap.html
      * fmtTime): m:ss with Persian digits — "۳:۴۵", "۰:۰۷".
      * 0 or negative means "unknown" and formats as ۰:۰۰,

@@ -42,6 +42,29 @@ public final class MusicQueueScroll {
     /** How long after a manual drag auto-scroll stays
      * suppressed (ms). */
     public static final long MANUAL_SCROLL_SUPPRESS_MS = 3000;
+    /** (v1.10.74 round 21) How long after the user's last
+     * drag the list may come BACK to the playing song on
+     * its own: the scroll fires only on page-show and on
+     * a track change, so once a track was scrolled to
+     * (or skipped as already visible) and the user then
+     * browsed away, the list sat wherever the browse
+     * left it forever — the playing row off-screen and
+     * no further scroll for that track. After this long
+     * with no touch, the list re-scrolls to the playing
+     * row. Deliberately longer than the 3 s suppression,
+     * so browsing is never yanked mid-drag. */
+    public static final long IDLE_RESCROLL_MS = 10000;
+
+    /** True when the user has been idle long enough for
+     * the list to come back to the playing song on its
+     * own (round 21): never touched, or no drag for at
+     * least IDLE_RESCROLL_MS. Pure, so the JVM tests
+     * can exercise it. Never throws. */
+    public static boolean idleLongEnough(
+            long lastManualScrollMs, long nowMs) {
+        if (lastManualScrollMs <= 0) return true;
+        return nowMs - lastManualScrollMs >= IDLE_RESCROLL_MS;
+    }
     /** Beyond this many rows, a track change jumps
      * instantly instead of smooth-scrolling past the
      * whole list. */

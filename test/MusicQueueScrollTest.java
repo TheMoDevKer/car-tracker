@@ -112,6 +112,26 @@ public class MusicQueueScrollTest {
                         == MusicQueueScroll.Missing.RETRY,
                 "missing row without more pages retries");
 
+        // (v1.10.74 round 21) Idle re-scroll: after a
+        // track was scrolled to (or skipped as visible)
+        // and the user browsed away, the list comes back
+        // to the playing row once the user has been idle
+        // for a while — never mid-browse.
+        check(MusicQueueScroll.idleLongEnough(0, now),
+                "never touched is idle");
+        check(!MusicQueueScroll.idleLongEnough(
+                now - 5000, now),
+                "drag 5 s ago is not idle enough");
+        check(!MusicQueueScroll.idleLongEnough(
+                now - 9999, now),
+                "drag 9999 ms ago is not idle enough");
+        check(MusicQueueScroll.idleLongEnough(
+                now - 10000, now),
+                "drag 10 s ago is idle enough");
+        check(MusicQueueScroll.idleLongEnough(
+                now - 60000, now),
+                "drag 60 s ago is idle enough");
+
         System.out.println("MusicQueueScrollTest: "
                 + checks + " checks passed");
     }
