@@ -24,12 +24,15 @@ package com.cartracker.app;
  * does not pump the quiet bands). Displayed level is
  * level / max(follower, MIN_PEAK), clamped 0..1 — the
  * MIN_PEAK divisor floor stops a near-silent band from
- * being amplified to full height. Gated: while not
- * audible, or while the raw level is below SILENCE, the
- * raw level passes through untouched, so silence falls
- * to the floor and noise is never amplified. The
- * followers still decay while gated, so a pause resets
- * the scale instead of freezing a loud one.
+ * being amplified to full height. Gated (v1.10.74 round
+ * 17): while not audible the output is 0 — the raw FFT
+ * of a silent passage is NOT zero (1-2 LSB of decoder
+ * noise reads 0.18-0.31 on the dB map), so the old
+ * pass-through froze the bars at that height instead of
+ * falling to the floor; only a band below SILENCE while
+ * audible passes through raw. The followers still decay
+ * while gated, so a pause resets the scale instead of
+ * freezing a loud one.
  *
  * One instance per spectrum stream (SpectrumAnalyzer
  * owns one; LocalPlayer's FFT path owns one) — the
@@ -83,7 +86,9 @@ public final class BandNormalizer {
                 f += (float) ((level - f) * rel);
             }
             follower[b] = f;
-            if (!audible || level < SILENCE) {
+            if (!audible) {
+                out[b] = 0f;
+            } else if (level < SILENCE) {
                 out[b] = level;
             } else {
                 float div = f < MIN_PEAK ? MIN_PEAK : f;

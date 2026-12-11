@@ -323,13 +323,31 @@ public final class LocalPlayer {
     private volatile float[] vizSpectrum =
             new float[LightDance.SPECTRUM_BANDS];
     /** (v1.10.49) Overall level of the latest spectrum
-     * (mean of the 16 RAW bands): the audibility gate
-     * for the kick detector and the normaliser.
-     * (v1.10.53) The beat is a KICK now — KickDetector
-     * watches the low bands only, so a hi-hat never
-     * fires the punch; the per-band normaliser is shared
-     * with the waveform path's analyzer. */
+     * (mean of the 16 RAW bands): kept for the
+     * diagnostics dump. (v1.10.74 round 17) It is NO
+     * LONGER the audibility gate: a silent intro is
+     * never exact digital zero, and 1-2 LSB of decoder
+     * noise already reads 0.18 per band on the dB map,
+     * so the mean sat at 0.18 — far above the old 0.03
+     * gate — and the normaliser amplified the noise to
+     * ~0.9. The gate is now the RAW FFT peak (see
+     * lastAudibleMs): a peak below
+     * VisualizerBands.AUDIBLE_PEAK_MAGNITUDE is noise,
+     * not music. */
     private volatile float vizOverall;
+    /** (v1.10.74 round 17) Monotonic time of the last
+     * Visualizer frame that carried REAL sound — FFT
+     * peak at or above AUDIBLE_PEAK_MAGNITUDE, or
+     * waveform RMS above 0.03 on the fallback. The
+     * dance's audible flag holds for
+     * AudioLevel.AUDIBLE_WINDOW_MS after it, the same
+     * 400 ms the island EQ uses, so the bars fall
+     * smoothly instead of flickering at the threshold.
+     * -1 while no real sound has arrived yet (a silent
+     * intro, or before the first frame). Written on the
+     * Visualizer callback thread, read on the UI
+     * thread. */
+    private volatile long lastAudibleMs = -1;
     private final KickDetector vizKick = new KickDetector();
     private final BandNormalizer vizNormalizer =
             new BandNormalizer();
@@ -2099,6 +2117,24 @@ public final class LocalPlayer {
         return vizHasData;
     }
 
+    /** (v1.10.74 round 17) True while the local dance is
+     * hearing REAL sound: a Visualizer frame with a raw
+     * FFT peak at or above AUDIBLE_PEAK_MAGNITUDE, or a
+     * waveform window with RMS above 0.03, arrived within
+     * the last AudioLevel.AUDIBLE_WINDOW_MS (400 ms).
+     * False through a silent intro — the old code
+     * reported audible=true whenever the player was
+     * playing, so the dance painted the FFT noise floor
+     * as if a song were playing. The view freezes flat
+     * while this is false. */
+    public boolean visualizerAudible() {
+        if (lastAudibleMs < 0) return false;
+        long age = SystemClock.elapsedRealtime()
+                - lastAudibleMs;
+        return age >= 0
+                && age < AudioLevel.AUDIBLE_WINDOW_MS;
+    }
+
     /** (v1.10.49) True while RECORD_AUDIO is granted — the
      * gate for the real spectrum. When false, the dance
      * is on the sine fallback and the status line says so. */
@@ -2257,6 +2293,19 @@ public final class LocalPlayer {
                                     .elapsedRealtime();
                             waveformAnalyzer.feedWaveform(
                                     w, w.length, now);
+                            // (v1.10.74 round 17) Silence
+                            // gate for the waveform source:
+                            // the waveform RMS is the real
+                            // audibility signal here (1-LSB
+                            // noise reads ~0.005, real sound
+                            // reads far above 0.03), so stamp
+                            // the hold window only on real
+                            // sound — a silent intro must
+                            // leave the dance flat.
+                            if (waveformAnalyzer.lastRms()
+                                    > 0.03f) {
+                                lastAudibleMs = now;
+                            }
                             VisualizerSourceGate.Decision d =
                                     vizGate.onWaveformFrame(now,
                                             waveformReady());
@@ -2285,14 +2334,41 @@ public final class LocalPlayer {
                             vizHasData = true;
                             long now = SystemClock
                                     .elapsedRealtime();
+                            // (v1.10.74 round 17) The silence
+                            // gate is the RAW FFT peak, not
+                            // the mapped mean: 1-2 LSB of
+                            // decoder/dither noise in a silent
+                            // intro reads 0.18-0.31 per band
+                            // on the dB map, so the old
+                            // `overall > 0.03` gate opened on
+                            // pure noise and the normaliser
+                            // amplified it to ~0.9 — the bars
+                            // danced at full height while
+                            // nothing played. A peak below
+                            // AUDIBLE_PEAK_MAGNITUDE (~-30 dB)
+                            // is noise; the kick and the
+                            // normaliser stay gated, and the
+                            // hold window below keeps the
+                            // dance's audible flag from
+                            // flickering at the threshold.
+                            double fftPeak = VisualizerBands
+                                    .peakMagnitude(fft,
+                                            captureSize);
+                            boolean audibleNow = fftPeak
+                                    >= VisualizerBands
+                                    .AUDIBLE_PEAK_MAGNITUDE;
+                            if (audibleNow) {
+                                lastAudibleMs = now;
+                            }
                             // (v1.10.53) Kick on the RAW low
                             // bands: a sharp rise in bands
                             // 0..2 stamps the beat; a hi-hat
                             // leaves them flat and never
-                            // fires. The overall level is
-                            // only the audibility gate now.
+                            // fires. (Round 17) the raw FFT
+                            // peak is the audibility gate now,
+                            // not the mapped mean.
                             vizKick.feed(KickDetector.lowLevel(sp),
-                                    overall > 0.03f, now);
+                                    audibleNow, now);
                             // (v1.10.53) Per-band
                             // normalisation for publication:
                             // the bars and the dump see the
@@ -2301,7 +2377,7 @@ public final class LocalPlayer {
                             // spectrum — a normalised frame
                             // must never decide degeneracy.
                             vizSpectrum = vizNormalizer.normalize(
-                                    sp, overall > 0.03f, now);
+                                    sp, audibleNow, now);
                             // (v1.10.51) Gate: a degenerate
                             // FFT (bands 1..15 silent 2 s)
                             // hands the dance to the
@@ -2388,6 +2464,7 @@ public final class LocalPlayer {
         vizHasData = false;
         vizSpectrum = new float[LightDance.SPECTRUM_BANDS];
         vizOverall = 0f;
+        lastAudibleMs = -1;
         vizKick.reset();
         vizNormalizer.reset();
         waveformAnalyzer.reset();

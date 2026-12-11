@@ -629,7 +629,19 @@ public final class PlayerRouter {
                 } else if (deviceOwns && devicePlaying
                         && lp.hasVisualizerBands()) {
                     spectrum = lp.visualizerSpectrum();
-                    audible = true;
+                    // (v1.10.74 round 17) REAL audibility,
+                    // not "playing": a silent intro must
+                    // leave the dance flat. The old
+                    // hard-coded `true` painted the FFT
+                    // noise floor as if a song were
+                    // playing — 1-2 LSB of decoder noise
+                    // reads 0.18-0.31 per band on the dB
+                    // map and the normaliser amplified it
+                    // to ~0.9. visualizerAudible() is true
+                    // only while a frame carried real sound
+                    // (raw FFT peak >= -30 dB, or waveform
+                    // RMS > 0.03) within the last 400 ms.
+                    audible = lp.visualizerAudible();
                     onset = lp.isOnset(
                             SystemClock.elapsedRealtime())
                             ? 1f : 0f;

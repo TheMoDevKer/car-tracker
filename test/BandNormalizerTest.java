@@ -97,13 +97,17 @@ public class BandNormalizerTest {
                 "quiet treble adapts up gradually, got "
                         + qLate[10]);
 
-        // While not audible the raw level passes through
-        // (no amplification) but the followers still
-        // decay, so a pause resets the scale.
+        // (v1.10.74 round 17) While not audible the output
+        // is 0: the raw FFT of a silent passage is not
+        // zero (1-2 LSB of decoder noise reads 0.18-0.31
+        // on the dB map), so the old pass-through froze
+        // the bars at that height instead of falling to
+        // the floor. The followers still decay, so a pause
+        // resets the scale.
         BandNormalizer mute = new BandNormalizer();
         feed(mute, flat(0.9f), 0, 30);
-        float[] m = mute.normalize(flat(0.05f), false, 31 * 33L);
-        check(m[5] == 0.05f, "inaudible passes raw through");
+        float[] m = mute.normalize(flat(0.18f), false, 31 * 33L);
+        check(m[5] == 0f, "inaudible outputs 0, got " + m[5]);
         check(mute.follower(5) < 0.9f,
                 "follower decays while inaudible");
 

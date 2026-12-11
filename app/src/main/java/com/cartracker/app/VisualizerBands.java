@@ -57,6 +57,43 @@ public final class VisualizerBands {
      * quantization noise as dancing bars. */
     private static final float DB_FLOOR = -48f;
 
+    /** (v1.10.74 round 17) Raw FFT bin magnitude that
+     * counts as REAL sound for the dance's silence gate:
+     * 4, i.e. about -30 dB (20*log10(4/128)). A silent
+     * intro is never exact digital zero — decoder dither
+     * and resampler noise leave 1-2 LSB in the bins, and
+     * a 1-LSB bin already reads 0.18 on the dB map above,
+     * so the old gate (mean of the mapped bands > 0.03)
+     * opened on pure noise and the normaliser amplified
+     * it to ~0.9: the bars danced at full height while
+     * nothing was playing. A peak below 4 is noise, not
+     * music; anything a listener can actually hear peaks
+     * well above it. The DC bin never counts (see
+     * peakMagnitude): a pipeline DC offset is not sound. */
+    public static final double AUDIBLE_PEAK_MAGNITUDE = 4.0;
+
+    /** (v1.10.74 round 17) Loudest FFT bin magnitude of
+     * one frame, in raw byte units (0..~181), for the
+     * silence gate: Nyquist |fft[1]| and bins k >= 1
+     * hypot(fft[2k], fft[2k+1]) — the same bins
+     * framePeaks reads. The DC bin fft[0] is EXCLUDED:
+     * a DC offset in the pipeline is not audible sound
+     * and must never open the gate. Bad inputs read 0. */
+    public static double peakMagnitude(byte[] fft,
+                                       int captureSize) {
+        if (fft == null || fft.length < 2 || captureSize < 4) {
+            return 0.0;
+        }
+        int n = Math.min(fft.length, captureSize);
+        double peak = Math.abs((int) fft[1]);
+        for (int k = 1; k < n / 2; k++) {
+            if (2 * k + 1 >= n) break;
+            double mag = Math.hypot(fft[2 * k], fft[2 * k + 1]);
+            if (mag > peak) peak = mag;
+        }
+        return peak;
+    }
+
     /** Peak bin magnitude -> 0..1 level, dB-style (see the
      * class comment). 0 or below the floor reads 0; the
      * reference reads 1. */

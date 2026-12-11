@@ -1386,6 +1386,25 @@ grep -q "WALK_KMH" \
 grep -q "b.routeToDest(s1b, lat2, lon2)" \
     app/src/main/java/com/cartracker/app/RouteGraph.java \
     || { echo "FAIL: multi-graph destination leg must end at the pin"; exit 1; }
+# (v1.10.74 round 17) The light dance must stay flat
+# through a silent intro: the silence gate is the RAW FFT
+# peak (1-2 LSB of decoder noise reads 0.18-0.31 per band
+# on the dB map and the old mean-based gate opened on it),
+# the local dance's audible flag must be real (not a
+# hard-coded true), and a gated normaliser must output 0
+# instead of freezing the bars at the noise floor.
+grep -q "AUDIBLE_PEAK_MAGNITUDE" \
+    app/src/main/java/com/cartracker/app/VisualizerBands.java \
+    || { echo "FAIL: FFT silence gate threshold missing"; exit 1; }
+grep -q "peakMagnitude" \
+    app/src/main/java/com/cartracker/app/VisualizerBands.java \
+    || { echo "FAIL: raw FFT peak measurement missing"; exit 1; }
+grep -q "visualizerAudible()" \
+    app/src/main/java/com/cartracker/app/LocalPlayer.java \
+    || { echo "FAIL: local dance audibility gate missing"; exit 1; }
+grep -q "audible = lp.visualizerAudible();" \
+    app/src/main/java/com/cartracker/app/PlayerRouter.java \
+    || { echo "FAIL: local dance must use the real audibility gate"; exit 1; }
 grep -q "topRow + ROUTE_BTN_DP + ROW_GAP_DP" \
     app/src/main/java/com/cartracker/app/MapChromeLayout.java \
     || { echo "FAIL: north must sit one row below the routing button"; exit 1; }

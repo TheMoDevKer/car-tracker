@@ -202,6 +202,59 @@ public class VisualizerBandsTest {
         check(m100[12] > 0.7f,
                 "bin 100 band 12 is loud, got " + m100[12]);
 
+        // (v1.10.74 round 17) The silence gate: the raw
+        // FFT peak of a silent intro (1-2 LSB of decoder
+        // noise) stays below AUDIBLE_PEAK_MAGNITUDE, while
+        // real sound peaks far above it — and the DC bin
+        // never counts, so a pipeline DC offset cannot open
+        // the gate either.
+        byte[] silence1 = new byte[1024];
+        java.util.Arrays.fill(silence1, (byte) 1);
+        double p1 = VisualizerBands.peakMagnitude(silence1,
+                1024);
+        check(p1 > 0.0 && p1 < VisualizerBands
+                        .AUDIBLE_PEAK_MAGNITUDE,
+                "1-LSB noise peak stays below the gate, got "
+                        + p1);
+        byte[] silence2 = new byte[1024];
+        java.util.Arrays.fill(silence2, (byte) 2);
+        double p2 = VisualizerBands.peakMagnitude(silence2,
+                1024);
+        check(p2 < VisualizerBands.AUDIBLE_PEAK_MAGNITUDE,
+                "2-LSB noise peak stays below the gate, got "
+                        + p2);
+        check(VisualizerBands.peakMagnitude(new byte[1024],
+                        1024) == 0.0,
+                "exact silence peaks at 0");
+        byte[] dcOnly = new byte[1024];
+        dcOnly[0] = 100;
+        check(VisualizerBands.peakMagnitude(dcOnly, 1024)
+                        == 0.0,
+                "DC alone must not open the gate");
+        check(VisualizerBands.peakMagnitude(
+                        docToneFrame(1024, new int[]{100}, 100),
+                        1024) >= VisualizerBands
+                        .AUDIBLE_PEAK_MAGNITUDE,
+                "a real tone peaks above the gate");
+
+        // The reported bug, end to end: a 1-LSB FFT frame
+        // maps to raw bands of ~0.18 (the old gate opened
+        // on them and the normaliser amplified them to
+        // ~0.9), but with the gate closed the published
+        // bands are all zero — the dance stays flat.
+        float[] noiseSp = VisualizerBands.toSpectrum(silence1,
+                44100, 1024);
+        check(noiseSp[0] > 0.1f,
+                "1-LSB noise still reads on the dB map, got "
+                        + noiseSp[0]);
+        com.cartracker.app.BandNormalizer norm =
+                new com.cartracker.app.BandNormalizer();
+        float[] gated = norm.normalize(noiseSp, false, 0);
+        for (int b = 0; b < 16; b++) {
+            check(gated[b] == 0f,
+                    "gated noise stays flat, band " + b);
+        }
+
         System.out.println("VisualizerBandsTest: " + checks
                 + " checks passed");
     }
