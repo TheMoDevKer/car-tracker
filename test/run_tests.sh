@@ -84,6 +84,8 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     app/src/main/java/com/cartracker/app/CoverBgBlur.java \
     app/src/main/java/com/cartracker/app/SyncDialogModel.java \
     app/src/main/java/com/cartracker/app/CycleScroll.java \
+    app/src/main/java/com/cartracker/app/TabSwipe.java \
+    app/src/main/java/com/cartracker/app/TabSlide.java \
     test/CycleScrollTest.java \
     test/TrackerLogTest.java \
     test/TrackMathTest.java test/CitiesTest.java test/MapsTest.java test/GpxExportTest.java \
@@ -136,6 +138,9 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/MapChromeLayoutTest.java \
     test/MapChromeLandscapeTest.java \
     test/Round5RestructureTest.java \
+    test/TabSwipeTest.java \
+    test/TabSlideTest.java \
+    test/NativeMapRotationTest.java \
     test/DrivePanelTest.java \
     test/PanelBudgetTest.java \
     test/MusicSortTest.java \
@@ -212,6 +217,9 @@ java -cp out/test-classes NativeMapZoomTest
 java -cp out/test-classes MapChromeLayoutTest
 java -cp out/test-classes MapChromeLandscapeTest
 java -cp out/test-classes Round5RestructureTest
+java -cp out/test-classes TabSwipeTest
+java -cp out/test-classes TabSlideTest
+java -cp out/test-classes NativeMapRotationTest
 # (v1.10.65, native rewrite) Wave-1 JVM tests + the new
 # native music page tests: panel values, the sorter, the
 # lag fixes, the native page's strings + sync dialog

@@ -21,10 +21,12 @@ import android.provider.Settings;
 import android.graphics.Typeface;
 import android.text.InputType;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.AdapterView;
@@ -309,13 +311,31 @@ public class MainActivity extends Activity {
     /** (v1.10.65) The native sync dialog (at most one at
      * a time). */
     private NativeSyncDialog nativeSyncDialog;
-    private Button tripsTabButton;
-    private Button settingsTabButton;
-    private Button musicTabButton;
-    private Button driveTabButton;
-    /** Bottom tab bar — hidden while the live map is in driving
-     * mode (v1.7.8), so the map gets the full 600 px height. */
-    private View tabBar;
+    /** (v1.10.74 round 7) The tab bar is GONE entirely: the
+     * user ordered it removed, and adjacent tabs are reached
+     * by swiping left/right (TabSwipe in dispatchTouchEvent;
+     * the driving tab's edge swipe lives in
+     * NativeMapContainer) or by the driving tab's arrow.
+     * The round-6 auto-hide class (4 s) is deleted
+     * with it — no tab bar, nothing to hide. */
+    private final TabSwipe tabSwipe = new TabSwipe();
+    /** Whether the current touch started in a place a tab
+     * swipe may start from (set on DOWN, consumed on UP). */
+    private boolean tabSwipeArmed = false;
+    /** The content FrameLayout holding the four tabs (the
+     * parent of tripsTab / settingsTab / musicTab /
+     * driveTab): the tab-swipe hit test walks it for
+     * SeekBars under the touch point. */
+    private ViewGroup contentRoot;
+    /** The tab sliding out in a tab-switch animation, or
+     * null when no switch is running (see animateTabSwitch
+     * / finishTabSwitch). */
+    private View tabSwitchOutView;
+    /** Generation of the running tab-switch animation:
+     * finishTabSwitch only finalises the CURRENT generation,
+     * so a cancelled slide's end action cannot hide the tab
+     * of a newer switch. */
+    private int tabSwitchGen = 0;
     /** Mini-player (v1.10.0): Hyper Island pill + bottom seekbar,
      * floating over every tab. */
     private View miniIsland;
@@ -900,52 +920,22 @@ public class MainActivity extends Activity {
         // (v1.10.71) WindowManager, not Resources — see
         // currentWindowWidthPx().
         lastDriveWidthPx = currentWindowWidthPx();
-        tabBar = findViewById(R.id.tabBar);
         setupMiniPlayer();
         tripsListContainer = findViewById(R.id.tripsListContainer);
         tripDetailContainer = findViewById(R.id.tripDetailContainer);
         detailHeader = (TextView) findViewById(R.id.detailHeader);
         detailMapStatus = (TextView) findViewById(R.id.detailMapStatus);
         detailChart = (SpeedChartView) findViewById(R.id.detailSpeedChart);
-        tripsTabButton = (Button) findViewById(R.id.tripsTabButton);
-        settingsTabButton = (Button) findViewById(R.id.settingsTabButton);
-        musicTabButton = (Button) findViewById(R.id.musicTabButton);
-        driveTabButton = (Button) findViewById(R.id.driveTabButton);
-        tripsTabButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                // v1.7.0: the trips tab is PIN-gated; map and
-                // settings open freely.
-                // v1.7.8: the old condition opened the tab
-                // straight away when NO pin existed — so the
-                // first-use "set a PIN" offer was unreachable
-                // from this button. askPinForTrips() routes to
-                // the setup dialog itself when there is no PIN.
-                if (unlocked) {
-                    showTab(TAB_TRIPS);
-                } else {
-                    askPinForTrips();
-                }
-            }
-        });
-        settingsTabButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showTab(TAB_SETTINGS);
-            }
-        });
-        musicTabButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showTab(TAB_MUSIC);
-            }
-        });
-        driveTabButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showTab(TAB_DRIVE);
-            }
-        });
+        // (v1.10.74 round 7) The tab bar is GONE: there are no
+        // tab buttons to bind. Tabs are reached by swiping
+        // left/right (dispatchTouchEvent / the driving tab's
+        // edge swipe) or by the driving tab's arrow — and by
+        // the buttons below (trips Back, detail Back), which
+        // are not tab-bar buttons and stay. The trips tab is
+        // still PIN-gated (v1.7.0 / v1.7.8): the gate moved
+        // into showTabAdjacent (a swipe landing on the trips
+        // tab calls askPinForTrips() instead of switching).
+        contentRoot = (ViewGroup) tripsTab.getParent();
         Button detailBack = (Button) findViewById(R.id.detailBackButton);
         detailBack.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1063,34 +1053,45 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void styleTabButtons() {
-        if (tripsTabButton == null || settingsTabButton == null
-                || musicTabButton == null || driveTabButton == null) return;
-        styleOneTab(tripsTabButton, currentTab == TAB_TRIPS);
-        styleOneTab(settingsTabButton, currentTab == TAB_SETTINGS);
-        styleOneTab(musicTabButton, currentTab == TAB_MUSIC);
-        styleOneTab(driveTabButton, currentTab == TAB_DRIVE);
-    }
-
-    private void styleOneTab(Button b, boolean active) {
-        b.setBackgroundResource(active
-                ? R.drawable.tab_active : android.R.color.transparent);
-        b.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        b.setTextColor(active ? 0xFF0284C7 : 0xFF64748B);
-    }
-
     private void showTab(int tab) {
+        showTab(tab, 0f);
+    }
+
+    /** Switch tabs, with the outgoing tab's start offset
+     * (v1.10.74 round 7): outStartX is the drag offset the
+     * driving tab's edge swipe accumulated (0 for a tap /
+     * arrow / Back switch) — the outgoing tab starts the
+     * slide from there instead of 0, so a dragged switch
+     * continues from where the finger left it. */
+    private void showTab(int tab, float outStartX) {
+        int oldTab = currentTab;
         currentTab = tab;
         // (v1.10.3) switching tabs closes the expanded island.
         collapseMiniExpanded();
+        // A pending slide-out is finalised first, so a rapid
+        // double switch cannot leave a tab stranded
+        // translated off-screen (see finishTabSwitch).
+        finishTabSwitch();
+        // The outgoing tab stays VISIBLE until the slide ends
+        // (animateTabSwitch hides it); only the uninvolved
+        // tabs go GONE at once.
+        boolean animating = tab != oldTab;
         if (tripsTab != null) tripsTab.setVisibility(
-                tab == TAB_TRIPS ? View.VISIBLE : View.GONE);
+                (tab == TAB_TRIPS
+                        || (animating && oldTab == TAB_TRIPS))
+                        ? View.VISIBLE : View.GONE);
         if (settingsTab != null) settingsTab.setVisibility(
-                tab == TAB_SETTINGS ? View.VISIBLE : View.GONE);
+                (tab == TAB_SETTINGS
+                        || (animating && oldTab == TAB_SETTINGS))
+                        ? View.VISIBLE : View.GONE);
         if (musicTab != null) musicTab.setVisibility(
-                tab == TAB_MUSIC ? View.VISIBLE : View.GONE);
+                (tab == TAB_MUSIC
+                        || (animating && oldTab == TAB_MUSIC))
+                        ? View.VISIBLE : View.GONE);
         if (driveTab != null) driveTab.setVisibility(
-                tab == TAB_DRIVE ? View.VISIBLE : View.GONE);
+                (tab == TAB_DRIVE
+                        || (animating && oldTab == TAB_DRIVE))
+                        ? View.VISIBLE : View.GONE);
         // (v1.10.74 round 5) The map lives ONLY in the driving
         // tab now (the map tab was deleted); the music tab has
         // no map.
@@ -1128,7 +1129,204 @@ public class MainActivity extends Activity {
         if (musicQueueNativeList != null && tab != TAB_MUSIC) {
             musicQueueNativeList.hide();
         }
-        styleTabButtons();
+        // (v1.10.74 round 7) The tab PAGE itself slides
+        // left/right (TabSlide): the outgoing page slides
+        // fully out and the incoming page slides fully in,
+        // in the switch direction — the round-6 fade + 24 dp
+        // nudge was not what the user meant. A same-tab
+        // re-select does not animate.
+        if (animating) animateTabSwitch(tab, oldTab, outStartX);
+    }
+
+    /** Switch to the adjacent tab (v1.10.74 round 7 — the tab
+     * bar is gone): +1 = next tab (higher index), -1 =
+     * previous. The panel menu closes first (like Back)
+     * instead of switching. At the ends there is no adjacent
+     * tab and nothing happens. The trips tab is PIN-gated
+     * (v1.7.0): a swipe landing on it asks for the PIN
+     * instead of switching. outStartX is the drag offset
+     * the driving tab's edge swipe accumulated (0 for a tap
+     * / arrow switch). */
+    private void showTabAdjacent(int dir) {
+        showTabAdjacent(dir, 0f);
+    }
+
+    private void showTabAdjacent(int dir, float outStartX) {
+        if (panelMenuOpen) {
+            setPanelMenuOpen(false);
+            return;
+        }
+        int next = currentTab + dir;
+        if (next < TAB_TRIPS || next > TAB_DRIVE) return;
+        if (next == TAB_TRIPS && !unlocked) {
+            askPinForTrips();
+            return;
+        }
+        showTab(next, outStartX);
+    }
+
+    private View viewForTab(int tab) {
+        if (tab == TAB_TRIPS) return tripsTab;
+        if (tab == TAB_SETTINGS) return settingsTab;
+        if (tab == TAB_MUSIC) return musicTab;
+        if (tab == TAB_DRIVE) return driveTab;
+        return null;
+    }
+
+    /** Slide the tab PAGE itself left/right (v1.10.74 round 7,
+     * 280 ms, decelerating): the outgoing page slides fully
+     * out and the incoming page slides fully in, in the
+     * switch direction (TabSlide: a higher index enters from
+     * the left, a lower index from the right). The swipe
+     * gesture and the driving-tab arrow drive the same
+     * animation through showTab. outStartX is the drag offset
+     * the outgoing tab starts from (0 except for a dragged
+     * switch from the driving tab); the incoming page starts
+     * glued to it, so the slide continues from the drag
+     * position. When the parent is not laid out yet (width 0,
+     * e.g. startup) there is nothing to slide across, so the
+     * outgoing tab is hidden at once. */
+    private void animateTabSwitch(int tab, int oldTab,
+            float outStartX) {
+        View in = viewForTab(tab);
+        View out = viewForTab(oldTab);
+        if (in == null || out == null || in == out) return;
+        View parent = (View) in.getParent();
+        int w = parent != null ? parent.getWidth() : 0;
+        if (w <= 0) {
+            out.setVisibility(View.GONE);
+            out.setTranslationX(0f);
+            tabSwitchOutView = null;
+            return;
+        }
+        final int gen = ++tabSwitchGen;
+        float inStart = TabSlide.incomingStartXWithDrag(
+                tab, oldTab, w, outStartX);
+        float outEnd = TabSlide.outgoingEndX(tab, oldTab, w);
+        in.animate().cancel();
+        out.animate().cancel();
+        in.setAlpha(1f);
+        in.setTranslationX(inStart);
+        out.setTranslationX(outStartX);
+        tabSwitchOutView = out;
+        in.animate().translationX(0f).setDuration(280)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        out.animate().translationX(outEnd).setDuration(280)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gen == tabSwitchGen) finishTabSwitch();
+                    }
+                }).start();
+    }
+
+    /** Finalise a pending tab slide: the outgoing view goes
+     * GONE and back to translation 0. Called at the end of
+     * the slide-out animation and at the start of showTab, so
+     * a rapid switch cannot strand a tab off-screen. The
+     * generation check in animateTabSwitch keeps a cancelled
+     * slide's end action from finalising a newer switch; here
+     * the view is only hidden when it is not the tab now
+     * showing (a rapid switch back re-shows the sliding-out
+     * tab). */
+    private void finishTabSwitch() {
+        if (tabSwitchOutView == null) return;
+        View v = tabSwitchOutView;
+        tabSwitchOutView = null;
+        v.animate().cancel();
+        v.setTranslationX(0f);
+        if (v != viewForTab(currentTab)) {
+            v.setVisibility(View.GONE);
+        }
+    }
+
+    /** (v1.10.74 round 7) Tab-switch swipe: the tab bar is
+     * gone, so adjacent tabs are reached by dragging the
+     * finger left/right (TabSwipe: horizontal-dominant,
+     * >= 60 dp, fired on lift-off). The driving tab is
+     * exempt — its map owns the touch stream and the
+     * container's edge swipe reports tab switches there.
+     * The swipe never arms on a SeekBar (the music-page
+     * scrub bar and the settings chart-transparency bar are
+     * dragged horizontally and must keep working), on the
+     * island or the mini seek bar, while the island is
+     * expanded, or inside the trip detail (its detail map
+     * pans). The DOWN/MOVE events are never consumed here —
+     * only the lift-off switch — so taps, scrolls and the
+     * map keep working. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            tabSwipeArmed = isTabSwipeStartAllowed(ev.getX(), ev.getY());
+            if (tabSwipeArmed) {
+                tabSwipe.onDown(ev.getX(), ev.getY());
+            }
+        } else if (action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            if (tabSwipeArmed) {
+                tabSwipeArmed = false;
+                int dir = tabSwipe.onUp(ev.getX(), ev.getY(),
+                        getResources().getDisplayMetrics().density);
+                if (dir != TabSwipe.NONE) {
+                    showTabAdjacent(dir);
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    /** Whether a tab-switch swipe may start at (x, y) (screen
+     * coords, v1.10.74 round 7). False on the driving tab
+     * (the map container owns the swipe there), inside the
+     * trip detail (its map pans), while the island is
+     * expanded (a tap anywhere collapses it), on the island
+     * or the mini seek bar, and on any visible SeekBar (the
+     * music-page scrub bar, the mini bar, the settings
+     * transparency bar — all dragged horizontally). Buttons
+     * are tap-only, so a drag starting on one may arm the
+     * swipe. */
+    private boolean isTabSwipeStartAllowed(float x, float y) {
+        if (currentTab == TAB_DRIVE) return false;
+        if (tripDetailContainer != null
+                && tripDetailContainer.getVisibility() == View.VISIBLE) {
+            return false;
+        }
+        if (miniExpanded) return false;
+        if (pointInView(miniIsland, x, y)
+                || pointInView(miniIslandDismiss, x, y)
+                || pointInView(miniSeekBar, x, y)) {
+            return false;
+        }
+        return findSeekBarAt(contentRoot, x, y) == null;
+    }
+
+    /** Deepest visible SeekBar under (x, y) in screen coords,
+     * or null. SeekBars are dragged horizontally, so a drag
+     * starting on one must never switch tabs. */
+    private SeekBar findSeekBarAt(View v, float x, float y) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof SeekBar && pointInView(v, x, y)) {
+            return (SeekBar) v;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                SeekBar s = findSeekBarAt(g.getChildAt(i), x, y);
+                if (s != null) return s;
+            }
+        }
+        return null;
+    }
+
+    private boolean pointInView(View v, float x, float y) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return false;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return x >= loc[0] && x <= loc[0] + v.getWidth()
+                && y >= loc[1] && y <= loc[1] + v.getHeight();
     }
 
     /** The live map is ONE native view, and it lives only in
@@ -1138,10 +1336,15 @@ public class MainActivity extends Activity {
      * between parents keeps it alive, so no reload and no lost
      * position. (Round 5) The container takes the FULL tab
      * width now: the drive panel is a slide-in menu over the
-     * map's right 25%, not a permanent column. */
+     * map's right 25%, not a permanent column. (Round 6) ...
+     * unless the menu is open: then the map is shrunken by
+     * the panel's 25% instead (see applyDriveMapWidth) — the
+     * menu is normally closed when entering the tab, so this
+     * is the full width. */
     private void moveLiveMapTo() {
         if (liveMapContainer == null || driveTab == null) return;
         int w = currentWindowWidthPx();
+        if (panelMenuOpen) w -= w * 25 / 100;
         ViewGroup.LayoutParams lp = new FrameLayout.LayoutParams(w,
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 android.view.Gravity.LEFT);
@@ -1203,8 +1406,41 @@ public class MainActivity extends Activity {
                     }
 
                     @Override
-                    public void onModeSwipe(String mode) {
-                        setDrivingModeUi("driving".equals(mode));
+                    public boolean onTabSwipe(int direction) {
+                        // (v1.10.74 round 7) The container's
+                        // edge swipe is a tab swipe now (the
+                        // mode it used to flip is always
+                        // driving): the direction is the tab
+                        // index delta. Like Back, a swipe while
+                        // the panel menu is open only closes
+                        // the menu (return false so the
+                        // container snaps the drag back) — the
+                        // drag offset is only taken when a tab
+                        // switch will actually happen.
+                        if (panelMenuOpen) {
+                            setPanelMenuOpen(false);
+                            return false;
+                        }
+                        int next = currentTab + direction;
+                        if (next < TAB_TRIPS || next > TAB_DRIVE) {
+                            return false;
+                        }
+                        // The drag offset is taken into the
+                        // slide, so the page keeps moving from
+                        // where the finger left it.
+                        float off = liveMapContainer != null
+                                ? liveMapContainer.takeSwipeOffsetPx()
+                                : 0;
+                        showTabAdjacent(direction, off);
+                        return true;
+                    }
+
+                    @Override
+                    public void onTabArrow() {
+                        // (v1.10.74 round 7) The arrow points
+                        // left = the leftward swipe from driving
+                        // = the previous tab (music).
+                        showTabAdjacent(-1);
                     }
 
                     @Override
@@ -1225,8 +1461,8 @@ public class MainActivity extends Activity {
     }
 
     /** System Back: close the open panel menu first (v1.10.74
-     * round 5), then exit driving mode (v1.7.8 — the tab bar
-     * is hidden while driving, so Back is the way out), then
+     * round 5), then exit driving mode (v1.7.8 — the driving
+     * tab is full-screen, so Back is the way out), then
      * close the open trip detail, then go back to the music
      * tab, then leave the app. */
     @Override
@@ -1937,6 +2173,11 @@ public class MainActivity extends Activity {
     private TextView connectQrLabel;
     private TextView connectQrSsid;
     private String connectQrRenderedSsid = "";
+    /** (v1.10.74 round 6) The phone connected while the QR
+     * dialog was open: the QR is hidden and the dialog
+     * dismisses itself after a short delay. Guarded so the
+     * hide + delayed dismiss run once. */
+    private boolean connectQrConnected;
     // (v1.10.46) storage-permission dialog for the device
     // player: shown when the user opens the music page or
     // presses play with the local source selected and the
@@ -1953,6 +2194,11 @@ public class MainActivity extends Activity {
                         return;
                     }
                     refreshConnectQrDialog();
+                    // (v1.10.74 round 6) The phone connected
+                    // while the dialog was open: stop the
+                    // 1 s refresh loop — the dialog dismisses
+                    // itself shortly after.
+                    if (connectQrConnected) return;
                     miniHandler.postDelayed(this, 1000);
                 }
             };
@@ -2016,9 +2262,11 @@ public class MainActivity extends Activity {
                         connectQrLabel = null;
                         connectQrSsid = null;
                         connectQrRenderedSsid = "";
+                        connectQrConnected = false;
                     }
                 });
         connectQrDialog.show();
+        connectQrConnected = false;
         refreshConnectQrDialog();
         miniHandler.postDelayed(connectQrRefreshRunnable, 1000);
     }
@@ -2026,11 +2274,34 @@ public class MainActivity extends Activity {
     /** One refresh of the QR dialog: render the code when
      * usable credentials exist, the waiting label while they
      * do not. Re-renders only when the SSID changed, so the
-     * dialog does not flicker every second. */
+     * dialog does not flicker every second. (v1.10.74 round 6)
+     * If the phone connected while the dialog was open, the
+     * QR image hides itself, the label says so, and the
+     * dialog dismisses after 2 s — the QR is no longer
+     * needed, and the user sees the confirmation. */
     private void refreshConnectQrDialog() {
         if (connectQrDialog == null || connectQrImage == null
                 || connectQrLabel == null
                 || connectQrSsid == null) {
+            return;
+        }
+        if (PhoneStatus.isConnectedJson(
+                PlayerRouter.phoneStatusJson(this))) {
+            if (!connectQrConnected) {
+                connectQrConnected = true;
+                connectQrImage.setVisibility(View.GONE);
+                connectQrLabel.setText("متصل شد ✓");
+                connectQrSsid.setText("");
+                miniHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (connectQrDialog != null
+                                && connectQrDialog.isShowing()) {
+                            connectQrDialog.dismiss();
+                        }
+                    }
+                }, 2000);
+            }
             return;
         }
         HotspotCreds.Creds c =
@@ -2386,9 +2657,14 @@ public class MainActivity extends Activity {
      * own now) and is CLOSED by default — it opens on a tap
      * of the map's ‹ پنل handle and closes on a tap of the
      * handle (›), on Back, on a tab switch, or on a mode
-     * change. While open the panel runs and the island
-     * centres on the visible map (the panel's width is
-     * reported to the map view as an overlay). */
+     * change. (Round 6) While open the panel runs and the
+     * map SHRINKS by the panel's 25% (applyDriveMapWidth):
+     * the panel is a sibling beside the map now, never an
+     * overlay on top of it, so the position marker stays
+     * centred on the visible map (the view's pivot is its
+     * own centre) and the island centres on the visible map
+     * too — the overlay width reported to the map is 0,
+     * because the view's own width IS the visible width. */
     public void setPanelMenuOpen(boolean open) {
         if (open && currentTab != TAB_DRIVE) return;
         if (open == panelMenuOpen) return;
@@ -2400,9 +2676,9 @@ public class MainActivity extends Activity {
         int panelWpx = currentWindowWidthPx() * 25 / 100;
         if (liveMapContainer != null) {
             liveMapContainer.setPanelMenuOpen(open, panelWpx);
-            liveMapContainer.setPanelOverlayWidthPx(
-                    open ? panelWpx : 0);
+            liveMapContainer.setPanelOverlayWidthPx(0);
         }
+        applyDriveMapWidth(currentWindowWidthPx());
         if (open) {
             startDrivePanel();
         } else {
@@ -2511,19 +2787,36 @@ public class MainActivity extends Activity {
             }
         }
         // (v1.10.74 round 5) the map container in the drive
-        // tab is FULL width now — the panel is a slide-in
-        // menu over the map's right 25%, not a permanent
-        // column. (Round-5 root cause note: the old 75%
+        // tab is FULL width when the panel menu is closed —
+        // the panel is a slide-in menu over the map's right
+        // 25%, not a permanent column. (Round 6) While the
+        // menu is OPEN the map SHRINKS by the panel's 25%
+        // instead (see applyDriveMapWidth): the panel is a
+        // sibling beside the map, never an overlay on top of
+        // it, so the position marker stays centred on the
+        // visible map. (Round-5 root cause note: the old 75%
         // width is gone, so the landscape chrome geometry
         // is computed for the full-width container.)
-        if (liveMapContainer != null
-                && liveMapContainer.getParent() == driveTab) {
-            ViewGroup.LayoutParams lp =
-                    liveMapContainer.getLayoutParams();
-            if (lp != null && lp.width != w) {
-                lp.width = w;
-                liveMapContainer.setLayoutParams(lp);
-            }
+        applyDriveMapWidth(w);
+    }
+
+    /** (v1.10.74 round 6) The drive-tab map's width for
+     * screen width w: full width when the panel menu is
+     * closed, shrunken by the panel's 25% while it is open.
+     * Called from layoutDriveWidths (after its width guard)
+     * and directly from setPanelMenuOpen, whose screen width
+     * does not change — the guard in layoutDriveWidths would
+     * swallow that call. */
+    private void applyDriveMapWidth(int w) {
+        if (liveMapContainer == null
+                || liveMapContainer.getParent() != driveTab) return;
+        int panelW = w * 25 / 100;
+        int mapW = panelMenuOpen ? w - panelW : w;
+        ViewGroup.LayoutParams lp =
+                liveMapContainer.getLayoutParams();
+        if (lp != null && lp.width != mapW) {
+            lp.width = mapW;
+            liveMapContainer.setLayoutParams(lp);
         }
     }
 
@@ -2594,6 +2887,19 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /** Show the global mini seek bar (v1.10.74 round 7): it is
+     * the bar that floats over EVERY tab — the music tab has
+     * its own seek bar in the page, so the global one is
+     * hidden there and the two bars never double up. The
+     * island itself is unaffected: it stays visible on the
+     * music tab. */
+    private void setMiniSeekBarShown(boolean shown) {
+        if (miniSeekBar == null) return;
+        miniSeekBar.setVisibility(
+                shown && currentTab != TAB_MUSIC
+                        ? View.VISIBLE : View.GONE);
     }
 
     /** Called from the JS bridge: where the map area's centre
@@ -2835,7 +3141,7 @@ public class MainActivity extends Activity {
                 miniPlayerVisible = true;
             }
             miniIsland.setVisibility(View.VISIBLE);
-            miniSeekBar.setVisibility(View.VISIBLE);
+            setMiniSeekBarShown(true);
             setMiniExpanded(true);
             // State only — never the caller name or number.
             TrackerLog.log(this, "تماس ورودی: جزیره باز شد");
@@ -2868,7 +3174,7 @@ public class MainActivity extends Activity {
             return;
         }
         miniIsland.setVisibility(View.VISIBLE);
-        miniSeekBar.setVisibility(View.VISIBLE);
+        setMiniSeekBarShown(true);
         // (v1.10.8) incoming call: the island shows the caller
         // instead of the track, and the 5 s auto-close is
         // suspended until the call ends (then the track lines
@@ -3318,35 +3624,30 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
-    /** Hide the Android tab bar while the live map is in driving
-     * mode (v1.7.8) — on a 600 px-high screen the tab bar wastes
-     * 60 px the map needs. Called from the JS bridge thread.
-     * v1.8.0: the in-page mode buttons report here, so this also
-     * keeps the native tab in sync with the page's mode — the
-     * page already changed mode, so this never calls setMode
-     * back (no loop).
-     * (v1.10.68) The tab bar IS hidden in driving mode
-     * again (v1.7.8) — the user explicitly wants the
-     * drive page full-screen, and the v1.10.67
-     * always-visible change is reverted. The user is
-     * NOT stranded: Back exits driving mode
-     * (onBackPressed), and a leftward swipe on the
-     * native panel does too (DrivePanelView exit
-     * listener, v1.10.67, kept) — both call
-     * setDrivingModeUi(false), which shows the bar again.
-     * The content FrameLayout has layout_weight=1, so
-     * hiding the bar stretches the drive tab to the
-     * full height — no leftover 60 px gap. */
+    /** Driving mode (v1.7.8) — the driving tab is full-screen
+     * on a 600 px-high screen. Called from the JS bridge
+     * thread. v1.8.0: the in-page mode buttons report here, so
+     * this also keeps the native tab in sync with the page's
+     * mode — the page already changed mode, so this never
+     * calls setMode back (no loop).
+     * (v1.10.68) The driving tab IS full-screen again
+     * (v1.7.8) — the user explicitly wants the drive page
+     * full-screen, and the v1.10.67 always-visible change is
+     * reverted. The user is NOT stranded: Back exits driving
+     * mode (onBackPressed), a leftward swipe on the native
+     * panel does too (DrivePanelView exit listener, v1.10.67,
+     * kept), the map's right-edge swipe does (round 7), and
+     * the tab arrow does (round 7) — all call
+     * setDrivingModeUi(false) or showTab(TAB_MUSIC). The
+     * content FrameLayout has layout_weight=1, so the drive
+     * tab stretches to the full height — no leftover 60 px
+     * gap. (Round 7) There is no tab bar to hide any more:
+     * it was removed entirely. */
     private void setDrivingModeUi(final boolean driving) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 drivingMode = driving;
-                // (v1.10.68) hidden in driving mode again:
-                // see above.
-                if (tabBar != null) {
-                    tabBar.setVisibility(driving ? View.GONE : View.VISIBLE);
-                }
                 int wantTab = driving ? TAB_DRIVE : TAB_MUSIC;
                 // (v1.10.74 fix 4) the mode swipe / Back switched
                 // tabs without showTab, so the map view kept the

@@ -9,7 +9,6 @@
     <color name="text_secondary">#64748B</color>
     <color name="text_muted">#94A3B8</color>
     <color name="danger">#DC2626</color>
-    <color name="tab_active_bg">#E0F2FE</color>
     <color name="divider">#E2E8F0</color>
     <color name="btn_secondary_border">#CBD5E1</color>
 </resources>

@@ -216,6 +216,61 @@ public final class NativeMapMath {
     }
 
     /**
+     * Normalise an angle to [-180, 180) (v1.10.74 round 6 —
+     * manual map rotation: the two-finger twist accumulates
+     * deltas, and the north indicator needs a bounded value).
+     */
+    public static double normalizeAngleDeg(double a) {
+        double r = (a + 180.0) % 360.0;
+        if (r < 0) r += 360.0;
+        return r - 180.0;
+    }
+
+    /**
+     * Shortest signed rotation from one angle to another, in
+     * (-180, 180] (v1.10.74 round 6 — two-finger twist: the
+     * delta between successive pointer angles, so a twist
+     * across the +/-180 seam still turns the right way and by
+     * the small angle, never the 359-degree way around).
+     */
+    public static double rotationDeltaDeg(double fromDeg,
+            double toDeg) {
+        return normalizeAngleDeg(toDeg - fromDeg);
+    }
+
+    /** Apply a two-finger twist step to the stored map
+     * rotation (v1.10.74 round 7 — the round-6 twist was
+     * INVERTED). fingerDeltaDeg is the pointer-angle delta,
+     * clockwise-positive on screen (atan2 with y down). The
+     * map is drawn with canvas.rotate(-rot), so the stored
+     * rotation must move OPPOSITE to the finger delta for the
+     * content to follow the fingers: a clockwise twist (+10)
+     * decreases the stored rotation by 10, which rotates the
+     * canvas +10 (clockwise). Returns the new stored
+     * rotation, normalised to [-180, 180). */
+    public static double applyTwistDeg(double currentRotDeg,
+            double fingerDeltaDeg) {
+        return normalizeAngleDeg(currentRotDeg - fingerDeltaDeg);
+    }
+
+    /** Twist dead-zone accumulator (v1.10.74 round 7 — the
+     * round-6 twist dropped every sub-1-degree step while the
+     * last angle advanced, so slow twists lost most of their
+     * rotation and felt sticky). Accumulates deltaDeg into
+     * pendingDeg and returns [applied, newPending]: the whole
+     * pending amount is applied once |pending| reaches
+     * thresholdDeg, else nothing is applied and the pending
+     * amount is kept for the next step. */
+    public static double[] twistAccumulate(double pendingDeg,
+            double deltaDeg, double thresholdDeg) {
+        double pending = pendingDeg + deltaDeg;
+        if (Math.abs(pending) >= thresholdDeg) {
+            return new double[] { pending, 0 };
+        }
+        return new double[] { 0, pending };
+    }
+
+    /**
      * Hyper Island fracs for a map rect whose right side is
      * covered by an overlay (v1.10.74 round 5 — the slide-in
      * info panel covers the map's right panelWpx in the driving
@@ -223,6 +278,13 @@ public final class NativeMapMath {
      * covered part. locX / viewW / overlayW / screenW are all
      * in px; returns [centreFrac, rightFrac]. overlayW = 0 is
      * the old behaviour (whole map visible).
+     *
+     * (v1.10.74 round 6) the panel menu RESIZES the map now
+     * instead of overlaying it, so the fracs are computed with
+     * overlayW = 0 and viewW = the shrunken (visible) map
+     * width — the island still centres on the visible map,
+     * and the position marker stays centred because the
+     * view's pivot is its own centre.
      */
     public static double[] islandFracs(int locX, int viewW,
             int overlayW, int screenW) {

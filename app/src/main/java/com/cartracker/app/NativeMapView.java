@@ -104,6 +104,12 @@ public class NativeMapView extends View {
         void onIslandFracs(double centerFrac, double rightFrac);
         /** Base changed (e.g. raster fallback switched to vector). */
         void onBaseChanged(int base);
+        /** Map rotation changed (v1.10.74 round 6 — the north
+         * indicator): the effective rotation in degrees and
+         * whether it is a manual two-finger rotation (true) or
+         * the automatic orientation (false: north-up in normal
+         * mode, heading-up in driving mode). */
+        void onRotationChanged(float effectiveDeg, boolean manual);
     }
 
     private final float density;
@@ -135,6 +141,36 @@ public class NativeMapView extends View {
     private double centerLon = DEFAULT_LON;
     private float zoom = DEFAULT_ZOOM;
     private float headingDeg = 0;
+    /** Manual map rotation (v1.10.74 round 6 — two-finger
+     * twist): while active the map rotates by manualRotDeg
+     * instead of the automatic orientation (north-up in normal
+     * mode, heading-up in driving mode). The north indicator
+     * (tap) clears it back to automatic. Set by the twist
+     * gesture; cleared by resetManualRotation (north tap,
+     * recenter, mode change). */
+    private float manualRotDeg = 0;
+    private boolean manualRotActive = false;
+    /** Last two-pointer angle (deg) seen by the twist
+     * tracker, or NaN when fewer than two pointers are down. */
+    private float lastTwistAngle = Float.NaN;
+    /** Pending twist amount not yet applied (v1.10.74 round 7):
+     * the round-6 1-degree dead zone threw away every small
+     * step while the last angle advanced, so slow twists lost
+     * most of their rotation and felt sticky. Steps now
+     * accumulate here and are applied once |pending| reaches
+     * TWIST_APPLY_DEG; the remainder is kept. */
+    private float twistPendingDeg = 0;
+    private static final float TWIST_APPLY_DEG = 0.25f;
+    /** Pinch-scale noise floor (v1.10.74 round 7): during a
+     * twist the finger distance wobbles by ~1%, and each
+     * wobble jitters the float zoom, so the map shivers while
+     * rotating. Factors this close to 1.0 are noise. */
+    private static final float PINCH_NOISE = 0.01f;
+    /** Last rotation reported to the listener (deg), or NaN
+     * before the first report — the listener only hears
+     * changes >= 0.5 deg, not every animation step. */
+    private float lastReportedRotation = Float.NaN;
+    private boolean lastReportedManual = false;
 
     private boolean boundariesOn = false;
     private List<NativeMapBoundaries.Boundary> provinces;
@@ -303,6 +339,12 @@ public class NativeMapView extends View {
                     @Override
                     public boolean onScroll(MotionEvent e1, MotionEvent e2,
                             float distanceX, float distanceY) {
+                        // (v1.10.74 round 6) Two fingers are a
+                        // pinch / twist, not a drag: the scale
+                        // detector owns the zoom and the twist
+                        // tracker owns the rotation, so a
+                        // two-finger move must not also pan.
+                        if (e2.getPointerCount() > 1) return true;
                         panBy(distanceX, distanceY);
                         return true;
                     }
@@ -321,6 +363,16 @@ public class NativeMapView extends View {
                             ScaleGestureDetector detector) {
                         float factor = detector.getScaleFactor();
                         if (factor <= 0) return true;
+                        // (v1.10.74 round 7) Ignore scale noise:
+                        // during a two-finger twist the finger
+                        // distance wobbles by ~1%, and each
+                        // wobble jitters the float zoom through
+                        // zoomAt — the map shivers while
+                        // rotating. A real pinch moves the
+                        // factor well past 1%.
+                        if (Math.abs(factor - 1.0f) < PINCH_NOISE) {
+                            return true;
+                        }
                         float nz = (float) (zoom
                                 + Math.log(factor) / Math.log(2.0));
                         zoomAt(detector.getFocusX(),
@@ -471,6 +523,11 @@ public class NativeMapView extends View {
         } else {
             headingDeg = 0;
         }
+        // (v1.10.74 round 6) A mode change returns to the
+        // automatic orientation for the new mode (north-up /
+        // heading-up) — a manual rotation from the old mode
+        // does not carry over.
+        resetManualRotation();
         reportIslandFracs();
         invalidate();
     }
@@ -702,20 +759,65 @@ public class NativeMapView extends View {
         centerLon = fit[2];
     }
 
-    // ---- Gestures (pan / pinch / double-tap) ----
+    // ---- Gestures (pan / pinch / double-tap / twist) ----
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        // (v1.10.74 round 6) Two-finger twist: rotate the map
+        // by hand. The angle between the two pointers is
+        // tracked directly (the ScaleGestureDetector only reads
+        // their distance for pinch zoom, so twist + pinch can
+        // run together, like Google Maps). A twist takes manual
+        // control of the rotation (see applyManualRotation);
+        // the north indicator tap gives it back to automatic.
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_POINTER_DOWN
+                && ev.getPointerCount() == 2) {
+            lastTwistAngle = pointerAngle(ev);
+        } else if (action == MotionEvent.ACTION_MOVE
+                && ev.getPointerCount() == 2) {
+            float a = pointerAngle(ev);
+            if (!Float.isNaN(lastTwistAngle)) {
+                float d = (float) NativeMapMath.rotationDeltaDeg(
+                        lastTwistAngle, a);
+                // (v1.10.74 round 7) Accumulate sub-threshold
+                // steps instead of dropping them: the round-6
+                // 1-degree dead zone threw away every small
+                // step while the last angle advanced, so slow
+                // twists lost most of their rotation and the
+                // gesture felt sticky/unresponsive.
+                double[] acc = NativeMapMath.twistAccumulate(
+                        twistPendingDeg, d, TWIST_APPLY_DEG);
+                twistPendingDeg = (float) acc[1];
+                if (acc[0] != 0) {
+                    applyManualRotation((float) acc[0]);
+                }
+            }
+            lastTwistAngle = a;
+        } else if (action == MotionEvent.ACTION_POINTER_UP
+                || action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            lastTwistAngle = Float.NaN;
+            twistPendingDeg = 0;
+        }
         scaleDetector.onTouchEvent(ev);
         gestureDetector.onTouchEvent(ev);
         return true;
+    }
+
+    /** Angle (deg, clockwise-positive on screen, y down) of
+     * the line between the first two pointers. */
+    private float pointerAngle(MotionEvent ev) {
+        float dx = ev.getX(1) - ev.getX(0);
+        float dy = ev.getY(1) - ev.getY(0);
+        return (float) Math.toDegrees(Math.atan2(dy, dx));
     }
 
     /** Drag the map with the finger (JS: Leaflet drag). The drag
      * vector is inverse-rotated by the heading, so dragging works
      * in screen space while the map is rotated. */
     private void panBy(float distanceX, float distanceY) {
-        double heading = mode == MODE_DRIVING ? headingDeg : 0;
+        double heading = effectiveRotationDeg();
         double[] r = NativeMapMath.rotatePoint(distanceX, distanceY,
                 0, 0, heading);
         double worldX = NativeMapMath.lonToWorldX(centerLon, zoom);
@@ -765,7 +867,7 @@ public class NativeMapView extends View {
 
     /** Screen point -> world px at zoom z (float), unrotated. */
     private double[] screenToWorld(float sx, float sy, float z) {
-        double heading = mode == MODE_DRIVING ? headingDeg : 0;
+        double heading = effectiveRotationDeg();
         double pivotX = getWidth() / 2.0;
         double pivotY = mode == MODE_DRIVING
                 ? getHeight() * CAR_Y_FRAC : getHeight() / 2.0;
@@ -779,9 +881,12 @@ public class NativeMapView extends View {
     }
 
     /** "My location" (JS: myLocBtn): jump back to the car and
-     * resume following at once (driving) or centre on it. */
+     * resume following at once (driving) or centre on it.
+     * (v1.10.74 round 6) Also clears any manual rotation, so
+     * the map returns to the automatic orientation. */
     public void recenterToCar() {
         if (!liveHasFix) return;
+        resetManualRotation();
         manualUntil = 0;
         followUntil = 0;
         int z = Math.max((int) Math.round(zoom), 15);
@@ -809,6 +914,81 @@ public class NativeMapView extends View {
     public void zoomOut() {
         zoomAt(getWidth() / 2f, getHeight() / 2f,
                 Math.max(zoom - 1, MIN_ZOOM));
+    }
+
+    // ---- Manual rotation (v1.10.74 round 6) ----
+
+    /** Effective map rotation (deg, clockwise-positive): the
+     * manual two-finger rotation while it is active, else the
+     * automatic orientation — heading-up in driving mode,
+     * north-up (0) in normal/detail mode. onDraw, panBy and
+     * screenToWorld all use this; the GPS-heading paths
+     * (follow target, segment bookkeeping) keep using
+     * headingDeg. */
+    public float effectiveRotationDeg() {
+        return manualRotActive ? manualRotDeg
+                : (mode == MODE_DRIVING ? headingDeg : 0);
+    }
+
+    /** Same value as effectiveRotationDeg, for the container's
+     * north indicator. */
+    public float getEffectiveRotationDeg() {
+        return effectiveRotationDeg();
+    }
+
+    public boolean isManualRotation() {
+        return manualRotActive;
+    }
+
+    /** One twist step: rotate the map WITH the fingers by
+     * deltaDeg — the finger delta, clockwise-positive on
+     * screen. The first step takes manual control from the
+     * automatic orientation, so the map stays where the user
+     * put it instead of snapping back on the next GPS fix.
+     * Like a manual pan/zoom it pauses auto-follow for 8 s.
+     * (v1.10.74 round 7) The stored rotation moves opposite
+     * to the finger delta (NativeMapMath.applyTwistDeg):
+     * onDraw paints canvas.rotate(-rot), so adding the finger
+     * delta straight — what round 6 did — turned the map
+     * AGAINST the fingers. */
+    public void applyManualRotation(float deltaDeg) {
+        if (!manualRotActive) {
+            manualRotDeg = (mode == MODE_DRIVING ? headingDeg : 0);
+            manualRotActive = true;
+        }
+        manualRotDeg = (float) NativeMapMath.applyTwistDeg(
+                manualRotDeg, deltaDeg);
+        manualUntil = System.currentTimeMillis() + MANUAL_PAUSE_MS;
+        notifyRotationChanged();
+        invalidate();
+    }
+
+    /** Back to the automatic orientation (north-up in normal
+     * mode, heading-up in driving mode): the north indicator
+     * tap, recenter, and mode change all go through here. */
+    public void resetManualRotation() {
+        if (!manualRotActive && manualRotDeg == 0) return;
+        manualRotActive = false;
+        manualRotDeg = 0;
+        notifyRotationChanged();
+        invalidate();
+    }
+
+    /** Report the effective rotation to the listener when it
+     * moved by >= 0.5 deg or the manual flag changed — not on
+     * every animation step, or the north indicator would be
+     * re-laid out 4x a second in driving mode. */
+    private void notifyRotationChanged() {
+        if (listener == null) return;
+        float eff = effectiveRotationDeg();
+        if (!Float.isNaN(lastReportedRotation)
+                && Math.abs(eff - lastReportedRotation) < 0.5f
+                && manualRotActive == lastReportedManual) {
+            return;
+        }
+        lastReportedRotation = eff;
+        lastReportedManual = manualRotActive;
+        listener.onRotationChanged(eff, manualRotActive);
     }
 
     // ---- Live GPS (JS: updateLive / stepLiveAnimation) ----
@@ -958,6 +1138,10 @@ public class NativeMapView extends View {
             }
         }
         invalidate();
+        // (v1.10.74 round 6) The heading moved: tell the north
+        // indicator (throttled to >= 0.5 deg inside
+        // notifyRotationChanged).
+        notifyRotationChanged();
         // A new fix restarts the loop from pollLive.
         if (t >= 1 && headingDelta < 0.2) {
             animRunning = false;
@@ -1002,7 +1186,7 @@ public class NativeMapView extends View {
         double camY = NativeMapMath.latToWorldY(centerLat, tz);
         double pivotX = w / 2.0;
         double pivotY = mode == MODE_DRIVING ? h * CAR_Y_FRAC : h / 2.0;
-        double heading = mode == MODE_DRIVING ? headingDeg : 0;
+        double heading = effectiveRotationDeg();
 
         // Visible tile range from the rotated viewport's bounding
         // box (JS: the 134%x166% #map.rot overscan; here the exact

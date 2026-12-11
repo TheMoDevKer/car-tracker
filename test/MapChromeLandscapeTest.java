@@ -71,10 +71,11 @@ public class MapChromeLandscapeTest {
         int screenHdp = Math.round(screenHpx / density);
         // (Round 5) The driving container is full width now.
         int mapWdp = screenWdp;
-        // Real container height: screen minus status bar (~25 dp)
-        // minus tab bar (~60 dp, hidden in driving mode) minus
-        // the 1 dp divider.
-        int mapHdp = screenHdp - 25 - (driving ? 0 : 60) - 1;
+        // Real container height: screen minus status bar (~25 dp).
+        // (v1.10.74 round 7) The tab bar is GONE, so there is
+        // no 60 dp tab bar or 1 dp divider to subtract any
+        // more — the content fills the screen in both modes.
+        int mapHdp = screenHdp - 25;
         float fontScale = 1.3f;
         int islandBottom = IslandLayout.islandBottomDp(fontScale);
         MapChromeLayout.Layout l = MapChromeLayout.layout(driving,
@@ -86,6 +87,48 @@ public class MapChromeLandscapeTest {
         MapChromeLayout.Rect seek = seekRect(mapWdp, mapHdp);
         check(l.myLoc != null, name + ": my-location exists");
         check(l.layersBtn != null, name + ": layers button exists");
+        // (v1.10.74 round 6) The north indicator exists in
+        // landscape too, inside the map, clear of the island
+        // and the seek bar, and clear of the other buttons.
+        check(l.north != null, name + ": north indicator exists");
+        check(MapChromeLayout.inside(l.north, mapWdp, mapHdp),
+                name + ": north indicator inside the map ("
+                        + l.north.left + ".." + l.north.right + " x "
+                        + l.north.top + ".." + l.north.bottom + " in "
+                        + mapWdp + "x" + mapHdp + ")");
+        check(!MapChromeLayout.overlaps(l.north, island),
+                name + ": north indicator clears the island");
+        check(!MapChromeLayout.overlaps(l.north, seek),
+                name + ": north indicator clears the seek bar");
+        check(!MapChromeLayout.overlaps(l.north, l.myLoc),
+                name + ": north indicator clears my-location");
+        check(!MapChromeLayout.overlaps(l.north, l.layersBtn),
+                name + ": north indicator clears the layers button");
+        // (v1.10.74 round 7) The tab arrow exists in driving
+        // mode only, in the top row left of north — inside
+        // the map, clear of the island and the seek bar, and
+        // clear of the other buttons. In normal mode it is
+        // null (it only exists on the driving tab).
+        if (driving) {
+            check(l.tabArrow != null, name + ": tab arrow exists");
+            check(MapChromeLayout.inside(l.tabArrow, mapWdp, mapHdp),
+                    name + ": tab arrow inside the map ("
+                            + l.tabArrow.left + ".." + l.tabArrow.right
+                            + " x " + l.tabArrow.top + ".."
+                            + l.tabArrow.bottom + " in " + mapWdp + "x"
+                            + mapHdp + ")");
+            check(!MapChromeLayout.overlaps(l.tabArrow, island),
+                    name + ": tab arrow clears the island");
+            check(!MapChromeLayout.overlaps(l.tabArrow, seek),
+                    name + ": tab arrow clears the seek bar");
+            check(!MapChromeLayout.overlaps(l.tabArrow, l.north),
+                    name + ": tab arrow clears the north indicator");
+            check(l.tabArrow.top == l.north.top,
+                    name + ": tab arrow shares the north row");
+        } else {
+            check(l.tabArrow == null,
+                    name + ": no tab arrow in normal mode");
+        }
         check(MapChromeLayout.inside(l.myLoc, mapWdp, mapHdp),
                 name + ": my-location inside the map (" + l.myLoc.left
                         + ".." + l.myLoc.right + " x " + l.myLoc.top

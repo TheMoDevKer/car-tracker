@@ -145,6 +145,23 @@ public final class PhoneStatus {
         return json.substring(c + 1).trim().startsWith("true");
     }
 
+    /** True when a PlayerRouter.phoneStatusJson() string
+     * reports a connected phone (v1.10.74 round 6 — the QR
+     * dialog hides its QR image the moment the phone
+     * connects). The phoneStatusJson wrapper adds
+     * "connected" + "version" to the 0x0B payload parse()
+     * reads; boolField is the same tolerant reader. Never
+     * throws. (Head-unit only — the CarLink mirror of this
+     * file does not need it.) */
+    public static boolean isConnectedJson(String json) {
+        if (json == null) return false;
+        try {
+            return boolField(json, "\"connected\"");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** String value of "key":"...", or null. */
     private static String stringField(String json, String key) {
         int k = json.indexOf(key);

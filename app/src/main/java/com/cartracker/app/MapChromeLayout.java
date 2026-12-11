@@ -47,6 +47,18 @@ public final class MapChromeLayout {
     /** (v1.10.74 round 5) my-location / layers are icon-only
      * buttons now (no text): 44x44 dp squares, like zoom. */
     public static final int ICON_BTN_DP = 44;
+    /** (v1.10.74 round 6) the north indicator (compass) is an
+     * icon button too: 44x44 dp, top-right below the island
+     * in driving mode, below the phone chip in normal mode. */
+    public static final int NORTH_BTN_DP = 44;
+    /** (v1.10.74 round 7) the tab arrow is an icon button
+     * too: 44x44 dp, top-right in the driving tab only, in
+     * the top row to the LEFT of the north indicator. Below
+     * the north indicator it would collide with the
+     * centre-vertical panel handle in landscape (the handle
+     * spans ~140..260 dp on a 400 dp head unit; the row below
+     * north is 127..171 dp). */
+    public static final int TAB_ARROW_DP = 44;
     /** Phone chip height (15 sp text + padding). */
     public static final int BTN_H_DP = 38;
     /** Gap between stacked chrome rows. */
@@ -98,7 +110,11 @@ public final class MapChromeLayout {
     }
 
     /** Chrome rects; null = hidden in this mode (zoom buttons in
-     * normal mode, phone chip in driving mode). */
+     * normal mode, phone chip in driving mode, tab arrow in
+     * normal mode — it only exists in the driving tab). The north
+     * indicator is never null: it shows in both modes (top-right
+     * below the island in driving mode, below the phone chip
+     * in normal mode). */
     public static final class Layout {
         public final Rect myLoc;
         public final Rect zoomIn;
@@ -106,15 +122,20 @@ public final class MapChromeLayout {
         public final Rect layersBtn;
         public final Rect layersPanel;
         public final Rect phoneChip;
+        public final Rect north;
+        public final Rect tabArrow;
 
         public Layout(Rect myLoc, Rect zoomIn, Rect zoomOut,
-                Rect layersBtn, Rect layersPanel, Rect phoneChip) {
+                Rect layersBtn, Rect layersPanel, Rect phoneChip,
+                Rect north, Rect tabArrow) {
             this.myLoc = myLoc;
             this.zoomIn = zoomIn;
             this.zoomOut = zoomOut;
             this.layersBtn = layersBtn;
             this.layersPanel = layersPanel;
             this.phoneChip = phoneChip;
+            this.north = north;
+            this.tabArrow = tabArrow;
         }
     }
 
@@ -151,6 +172,27 @@ public final class MapChromeLayout {
                     topRow + ZOOM_BTN_DP + ROW_GAP_DP,
                     EDGE_DP + ZOOM_BTN_DP,
                     topRow + 2 * ZOOM_BTN_DP + ROW_GAP_DP);
+            // (v1.10.74 round 6) north indicator, top-right
+            // below the island — the right edge is free in
+            // driving mode (the handle is centre-vertical, the
+            // panel menu is a sibling after the resize, not an
+            // overlay), and it is the visible map's right edge
+            // while the menu is open.
+            Rect north = new Rect(mapWdp - EDGE_DP - NORTH_BTN_DP,
+                    topRow, mapWdp - EDGE_DP,
+                    topRow + NORTH_BTN_DP);
+            // (v1.10.74 round 7) tab arrow, top-right in the
+            // top row to the LEFT of the north indicator: a
+            // small left-pointing arrow (tap goes to the music
+            // tab). Same row as north, one gap apart — the row
+            // below north would hit the centre-vertical panel
+            // handle in landscape.
+            Rect tabArrow = new Rect(
+                    mapWdp - EDGE_DP - NORTH_BTN_DP - ROW_GAP_DP
+                            - TAB_ARROW_DP,
+                    topRow,
+                    mapWdp - EDGE_DP - NORTH_BTN_DP - ROW_GAP_DP,
+                    topRow + TAB_ARROW_DP);
             // (v1.10.74 fix 4) clamp the buttons into the box:
             // for an absurdly short container the stack would
             // otherwise run off the top (myLoc top -2, layers
@@ -158,7 +200,9 @@ public final class MapChromeLayout {
             return new Layout(clampRect(myLoc, mapWdp, mapHdp),
                     clampRect(zoomIn, mapWdp, mapHdp),
                     clampRect(zoomOut, mapWdp, mapHdp),
-                    clampRect(layers, mapWdp, mapHdp), panel, null);
+                    clampRect(layers, mapWdp, mapHdp), panel, null,
+                    clampRect(north, mapWdp, mapHdp),
+                    clampRect(tabArrow, mapWdp, mapHdp));
         }
         // Normal mode: my-location bottom-right, layers + panel
         // top-left, phone chip top-right, no zoom buttons.
@@ -172,9 +216,19 @@ public final class MapChromeLayout {
                 topRow + ICON_BTN_DP + PANEL_GAP_DP + PANEL_H_DP);
         Rect chip = new Rect(mapWdp - EDGE_DP - chipWdp, topRow,
                 mapWdp - EDGE_DP, topRow + BTN_H_DP);
+        // (v1.10.74 round 6) north indicator, top-right BELOW
+        // the phone chip (the chip row is topRow..topRow+38) —
+        // the chip is only visible while a phone is connected,
+        // but the slot is reserved either way so the indicator
+        // never jumps when the chip appears.
+        Rect north = new Rect(mapWdp - EDGE_DP - NORTH_BTN_DP,
+                topRow + BTN_H_DP + ROW_GAP_DP,
+                mapWdp - EDGE_DP,
+                topRow + BTN_H_DP + ROW_GAP_DP + NORTH_BTN_DP);
         return new Layout(clampRect(myLoc, mapWdp, mapHdp), null,
                 null, clampRect(layers, mapWdp, mapHdp), panel,
-                clampRect(chip, mapWdp, mapHdp));
+                clampRect(chip, mapWdp, mapHdp),
+                clampRect(north, mapWdp, mapHdp), null);
     }
 
     /** Max height (dp) the layers menu may take without leaving

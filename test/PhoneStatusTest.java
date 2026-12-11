@@ -86,6 +86,29 @@ public class PhoneStatusTest {
         check(PhoneStatus.unknown().net.equals(""),
                 "unknown() net empty");
 
+        // (v1.10.74 round 6) isConnectedJson: the QR dialog
+        // hides its QR image the moment the phone connects.
+        // The reader is the same tolerant boolField parse()
+        // uses, so spaces after the colon are fine.
+        check(PhoneStatus.isConnectedJson("{\"connected\":true}"),
+                "isConnectedJson true");
+        check(PhoneStatus.isConnectedJson(
+                "{\"connected\": true, \"bat\":72}"),
+                "isConnectedJson true with spaces + other fields");
+        check(!PhoneStatus.isConnectedJson(
+                "{\"connected\":false}"),
+                "isConnectedJson false");
+        check(!PhoneStatus.isConnectedJson(null),
+                "isConnectedJson null");
+        check(!PhoneStatus.isConnectedJson(""),
+                "isConnectedJson empty");
+        check(!PhoneStatus.isConnectedJson("{}"),
+                "isConnectedJson missing field");
+        check(!PhoneStatus.isConnectedJson("{\"connected\":1}"),
+                "isConnectedJson 1 is not true");
+        check(!PhoneStatus.isConnectedJson("garbage"),
+                "isConnectedJson garbage");
+
         System.out.println("PhoneStatusTest OK (" + checks + " checks)");
     }
 }

@@ -76,9 +76,9 @@ public class MapChromeLayoutTest {
                 driving, fontScale);
         MapChromeLayout.Rect seek = seekRect(mapWdp, mapHdp);
         MapChromeLayout.Rect[] buttons = { l.myLoc, l.zoomIn, l.zoomOut,
-                l.layersBtn, l.phoneChip };
+                l.layersBtn, l.phoneChip, l.north, l.tabArrow };
         String[] names = { "myLoc", "zoomIn", "zoomOut", "layersBtn",
-                "phoneChip" };
+                "phoneChip", "north", "tabArrow" };
         for (int i = 0; i < buttons.length; i++) {
             MapChromeLayout.Rect b = buttons[i];
             if (b == null) continue;
@@ -116,11 +116,46 @@ public class MapChromeLayoutTest {
                     name + ": zoom-in starts below the island + gap");
             check(l.phoneChip == null,
                     name + ": phone chip hidden in driving mode");
+            // (v1.10.74 round 6) The north indicator sits
+            // top-right, below the island like the zoom buttons.
+            check(l.north != null,
+                    name + ": north indicator exists in driving mode");
+            check(l.north.top >= island.bottom
+                            + IslandLayout.CHROME_GAP_DP,
+                    name + ": north indicator starts below the island"
+                            + " + gap");
+            // (v1.10.74 round 7) The tab arrow sits top-right
+            // in the top row, to the LEFT of the north
+            // indicator — same row, one gap apart — never
+            // below it (the centre-vertical panel handle
+            // would cover it in landscape).
+            check(l.tabArrow != null,
+                    name + ": tab arrow exists in driving mode");
+            check(l.tabArrow.top == l.north.top,
+                    name + ": tab arrow shares the north row");
+            check(l.tabArrow.right
+                            == l.north.left - MapChromeLayout.ROW_GAP_DP,
+                    name + ": tab arrow sits one gap left of north");
+            check(l.tabArrow.width() == MapChromeLayout.TAB_ARROW_DP
+                            && l.tabArrow.height()
+                                    == MapChromeLayout.TAB_ARROW_DP,
+                    name + ": tab arrow is 44x44");
         } else {
             check(l.zoomIn == null && l.zoomOut == null,
                     name + ": no zoom buttons in normal mode");
             check(l.phoneChip != null,
                     name + ": phone chip exists in normal mode");
+            check(l.tabArrow == null,
+                    name + ": no tab arrow in normal mode");
+            // (v1.10.74 round 6) In normal mode the north
+            // indicator sits below the phone chip, in the slot
+            // the chip reserves even when it is hidden, so it
+            // never jumps.
+            check(l.north != null,
+                    name + ": north indicator exists in normal mode");
+            check(l.north.top >= l.phoneChip.bottom,
+                    name + ": north indicator sits below the phone"
+                            + " chip");
         }
     }
 

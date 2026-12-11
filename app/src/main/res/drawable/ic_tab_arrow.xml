@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tab arrow (v1.10.74 round 7): a left-pointing arrow on the
+     driving tab's map, top-right beside the north indicator.
+     Tap goes to the music tab (the adjacent tab in the
+     arrow's direction — a leftward swipe from driving).
+     Dark #0F172A stroke, like the other map chrome icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0F172A"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M20,12 L5,12 M12,5 L5,12 L12,19" />
+</vector>

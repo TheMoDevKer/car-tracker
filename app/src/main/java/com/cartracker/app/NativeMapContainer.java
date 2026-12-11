@@ -54,7 +54,9 @@ import android.widget.TextView;
  */
 public class NativeMapContainer extends FrameLayout {
 
-    /** Mode-swipe geometry (JS: MODE_SWIPE_EDGE / MODE_SWIPE_MIN). */
+    /** Tab-swipe geometry (v1.10.74 round 7 — the tab bar is
+     * gone): the driving tab's edge swipe, ported from the old
+     * mode swipe (JS: MODE_SWIPE_EDGE / MODE_SWIPE_MIN). */
     private static final float SWIPE_EDGE_DP = 28;
     private static final float SWIPE_ARM_DP = 24;
     private static final float SWIPE_MIN_DP = 60;
@@ -64,8 +66,21 @@ public class NativeMapContainer extends FrameLayout {
          * info-panel menu (round 5 — the handle used to open
          * the music page, which is a tab of its own now). */
         void onRequestPanelMenu();
-        /** Mode swipe settled: "driving" or "normal". */
-        void onModeSwipe(String mode);
+        /** Tab swipe settled (v1.10.74 round 7 — the tab bar
+         * is gone): +1 = finger dragged right = next tab,
+         * -1 = finger dragged left = previous tab. The old
+         * mode swipe is gone with it: the container lives
+         * only in the driving tab now and its mode is always
+         * driving, so the swipe can only leave the tab, never
+         * flip the mode. Returns true when a tab switch
+         * actually happened (false at the ends, where there
+         * is no adjacent tab — the container then snaps
+         * back). */
+        boolean onTabSwipe(int direction);
+        /** Tab arrow tapped (v1.10.74 round 7): go to the
+         * adjacent tab in the arrow's direction (the music
+         * tab from driving). */
+        void onTabArrow();
         /** Map rect changed (island position). */
         void onIslandFracs(double centerFrac, double rightFrac);
         /** Base changed (e.g. raster fallback switched to vector). */
@@ -113,6 +128,26 @@ public class NativeMapContainer extends FrameLayout {
     private ImageButton myLocBtn;
     private ImageButton zoomInBtn;
     private ImageButton zoomOutBtn;
+    /** (v1.10.74 round 6) North indicator (compass): shows
+     * the map's current orientation; tap resets the rotation
+     * to automatic (north-up in normal mode, heading-up in
+     * driving mode). Its arrow is rotated by -effectiveDeg so
+     * it always points at map north. */
+    private ImageButton northBtn;
+    private GradientDrawable northBgNormal;
+    private GradientDrawable northBgManual;
+    /** (v1.10.74 round 7) Tab arrow: a small left-pointing
+     * arrow on the driving tab's map, top-right beside the
+     * north indicator (the tab bar is gone and the map makes
+     * tab switching hard). Tap goes to the music tab. Hidden
+     * while the info-panel menu is open (panelMenuOpen) and
+     * shown again when it closes — the panel sits on the
+     * map's right side, where the arrow lives. */
+    private ImageButton tabArrowBtn;
+    /** Whether the slide-in info-panel menu is open (owned by
+     * MainActivity, reported through setPanelMenuOpen): the
+     * tab arrow hides while it is open. */
+    private boolean panelMenuOpen = false;
     private TextView phoneChip;
     private LinearLayout handleView;
     /** The handle's chevron (‹ closed / › menu open) and its
@@ -172,6 +207,12 @@ public class NativeMapContainer extends FrameLayout {
                 refreshLayersPanel();
                 if (listener != null) listener.onBaseChanged(base);
             }
+
+            @Override
+            public void onRotationChanged(float effectiveDeg,
+                    boolean manual) {
+                updateNorthIndicator(effectiveDeg, manual);
+            }
         });
         buildChrome(context);
         mainHandler.post(phonePollRunnable);
@@ -193,6 +234,12 @@ public class NativeMapContainer extends FrameLayout {
         mapView.setMode(mode);
         boolean driving = mode == NativeMapView.MODE_DRIVING;
         if (driving) phoneChip.setVisibility(View.GONE);
+        // (v1.10.74 round 7) A tab switch reported by the edge
+        // swipe sets settling until the container is laid out
+        // again; entering the drive tab (applyLiveMode) always
+        // re-arms the swipe, so a completed slide can never
+        // leave the swipe dead.
+        settling = false;
         // A mode change closes the layers menu (its anchor
         // moves to the other mode's position).
         closeLayersMenu();
@@ -202,17 +249,23 @@ public class NativeMapContainer extends FrameLayout {
 
     /** (v1.10.74 round 5) The driving tab's slide-in info
      * panel is open or closed: the handle's chevron flips
-     * (‹ closed / › open) and the handle slides left of the
-     * open panel so it stays tappable to close it. Called by
-     * MainActivity, which owns the menu state. */
+     * (‹ closed / › open). (Round 6) The handle no longer
+     * slides: the panel menu RESIZES the map now instead of
+     * overlaying it, so the handle stays at the (shrunken)
+     * map's right edge, adjacent to the panel and always
+     * tappable. Called by MainActivity, which owns the menu
+     * state. */
     public void setPanelMenuOpen(boolean open, int panelWpx) {
         if (chevronView != null) {
             chevronView.setText(open ? "›" : "‹");
         }
-        if (handleView != null && handleLp != null) {
-            handleLp.rightMargin = open ? panelWpx : 0;
-            handleView.setLayoutParams(handleLp);
-        }
+        // (v1.10.74 round 7) The tab arrow hides while the
+        // info-panel menu is open and shows again when it
+        // closes (the panel covers the map's right side, where
+        // the arrow lives). Re-evaluated by refreshMapButtons,
+        // which onLayout runs on every pass.
+        panelMenuOpen = open;
+        refreshMapButtons();
     }
 
     /** (v1.10.74 round 5) Forward the slide-in panel's width
@@ -261,10 +314,33 @@ public class NativeMapContainer extends FrameLayout {
         boolean driving = mapView.getMode() == NativeMapView.MODE_DRIVING;
         layersBtn.setVisibility(View.VISIBLE);
         myLocBtn.setVisibility(View.VISIBLE);
+        northBtn.setVisibility(View.VISIBLE);
         int zv = driving ? View.VISIBLE : View.GONE;
         zoomInBtn.setVisibility(zv);
         zoomOutBtn.setVisibility(zv);
         handleView.setVisibility(driving ? View.VISIBLE : View.GONE);
+        // (v1.10.74 round 7) Tab arrow: driving mode only, and
+        // hidden while the info-panel menu is open (the panel
+        // sits on the map's right side). Re-evaluated on every
+        // layout pass, so opening/closing the menu always
+        // shows or hides it.
+        tabArrowBtn.setVisibility(
+                driving && !panelMenuOpen ? View.VISIBLE : View.GONE);
+    }
+
+    /** Point the north indicator at map north and show
+     * whether the rotation is manual (v1.10.74 round 6): the
+     * arrow rotates by -effectiveDeg (the map itself is
+     * rotated by +effectiveDeg, so north sits at -effectiveDeg
+     * on screen); while a manual rotation is active the pill
+     * turns light blue, so the user sees the map is hand-
+     * rotated and a tap resets it to automatic. */
+    private void updateNorthIndicator(float effectiveDeg,
+            boolean manual) {
+        if (northBtn == null) return;
+        northBtn.setRotation(-effectiveDeg);
+        northBtn.setBackgroundDrawable(manual
+                ? northBgManual : northBgNormal);
     }
 
     /** Island bottom edge measured by MainActivity (dp from the
@@ -370,6 +446,8 @@ public class NativeMapContainer extends FrameLayout {
         placeRect(zoomOutBtn, l.zoomOut);
         placeRect(layersBtn, l.layersBtn);
         placeRect(phoneChip, l.phoneChip);
+        placeRect(northBtn, l.north);
+        placeRect(tabArrowBtn, l.tabArrow);
         // (v1.10.74 round 5) The layers menu is the ScrollView
         // wrapping layersPanel — its height is min(content,
         // visible space) so the whole menu shows in landscape
@@ -606,6 +684,71 @@ public class NativeMapContainer extends FrameLayout {
             }
         });
 
+        // North indicator (v1.10.74 round 6 — compass): the
+        // arrow points at map north (rotated by the map's
+        // effective rotation, see updateNorthIndicator); a tap
+        // resets a manual two-finger rotation to the automatic
+        // orientation (north-up in normal mode, heading-up in
+        // driving mode). Icon-only, 44x44 like the other map
+        // buttons; positioned by layoutChromeForMode
+        // (MapChromeLayout: top-right below the island in
+        // driving mode, below the phone chip in normal mode).
+        northBgNormal = roundedBg(Color.WHITE, 10,
+                0xFFCBD5E1, 1);
+        northBgManual = roundedBg(0xFFE0F2FE, 10,
+                0xFF0284C7, 1);
+        northBtn = new ImageButton(context);
+        northBtn.setImageResource(R.drawable.ic_north);
+        northBtn.setScaleType(
+                android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        northBtn.setBackgroundDrawable(northBgNormal);
+        northBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LayoutParams nlp = new LayoutParams(
+                dp(MapChromeLayout.NORTH_BTN_DP),
+                dp(MapChromeLayout.NORTH_BTN_DP));
+        nlp.gravity = Gravity.TOP | Gravity.LEFT;
+        addView(northBtn, nlp);
+        northBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // A tap anywhere else dismisses the layers menu.
+                closeLayersMenu();
+                mapView.resetManualRotation();
+            }
+        });
+
+        // Tab arrow (v1.10.74 round 7 — the tab bar is gone and
+        // the map makes tab switching hard): a small
+        // left-pointing arrow on the driving tab's map, top-
+        // right beside the north indicator. Tap goes to the
+        // music tab (the adjacent tab in the arrow's
+        // direction). Icon-only, 44x44 like the other map
+        // buttons; positioned by layoutChromeForMode
+        // (MapChromeLayout); hidden while the info-panel menu
+        // is open (refreshMapButtons), shown again when it
+        // closes.
+        tabArrowBtn = new ImageButton(context);
+        tabArrowBtn.setImageResource(R.drawable.ic_tab_arrow);
+        tabArrowBtn.setScaleType(
+                android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        tabArrowBtn.setBackgroundDrawable(roundedBg(Color.WHITE, 10,
+                0xFFCBD5E1, 1));
+        tabArrowBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        tabArrowBtn.setVisibility(View.GONE);
+        LayoutParams alp = new LayoutParams(
+                dp(MapChromeLayout.TAB_ARROW_DP),
+                dp(MapChromeLayout.TAB_ARROW_DP));
+        alp.gravity = Gravity.TOP | Gravity.LEFT;
+        addView(tabArrowBtn, alp);
+        tabArrowBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // A tap anywhere else dismisses the layers menu.
+                closeLayersMenu();
+                if (listener != null) listener.onTabArrow();
+            }
+        });
+
         // Phone chip (JS: #phoneChip — normal mode, top-right
         // below the island; hidden in driving mode, hidden when
         // disconnected). Positioned by layoutChromeForMode.
@@ -756,7 +899,21 @@ public class NativeMapContainer extends FrameLayout {
         }
     }
 
-    // ---- Mode swipe (JS: modeSwipe*, v1.10.13 slide) ----
+    // ---- Tab swipe (v1.10.74 round 7 — the tab bar is gone;
+    // the old mode swipe is gone with it: the container lives
+    // only in the driving tab and its mode is always driving,
+    // so the edge swipe can only leave the tab, never flip the
+    // mode. The map pan keeps working: the swipe only arms on
+    // the 28 dp right edge, never on a button/panel/handle,
+    // and only for a horizontal-dominant drag (|dx| > 24 dp
+    // to arm, >= 60 dp to switch, |dx| > 1.5x |dy|) — a pan
+    // starting anywhere else, or a vertical scroll, never
+    // arms it. While the finger drags, the container follows
+    // it 1:1; on lift-off the listener switches tabs with
+    // the page-slide animation, starting the outgoing tab
+    // from the drag offset (takeSwipeOffsetPx) so the page
+    // keeps moving from where the finger left it instead of
+    // jumping back.)
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
@@ -803,14 +960,46 @@ public class NativeMapContainer extends FrameLayout {
             if (action == MotionEvent.ACTION_UP
                     && Math.abs(dx) >= dp(SWIPE_MIN_DP)
                     && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                settleSlide(dx > 0 ? "driving" : "normal",
-                        dx > 0 ? 1 : -1);
+                // Report the tab swipe. The listener switches
+                // tabs (with the page slide) and returns true,
+                // or false when there is no adjacent tab in
+                // that direction (driving is the last tab — a
+                // rightward drag has nowhere to go) and the
+                // container snaps back. When switched, the
+                // listener already took the drag offset into
+                // the slide (takeSwipeOffsetPx), so the
+                // container sits at translation 0 and the slide
+                // continues from the drag position — no jump,
+                // no snap-back.
+                boolean switched = listener != null
+                        && listener.onTabSwipe(dx > 0 ? 1 : -1);
+                if (!switched) {
+                    snapBack();
+                }
             } else {
                 snapBack();
             }
             return true;
         }
         return true;
+    }
+
+    /** Take the drag offset the tab swipe accumulated (px):
+     * the container's current translationX, reset to 0. The
+     * tab-switch slide starts the outgoing tab from this
+     * offset instead of 0, so the page keeps moving from
+     * where the finger left it (ViewPager feel) instead of
+     * jumping back. Called by the listener inside
+     * onTabSwipe, before the tab switch runs — all in one
+     * UI-thread call, so no frame is drawn between the reset
+     * and the tab taking the offset. Also blocks new swipes
+     * (settling) until the container is laid out again.
+     * Returns 0 when no drag is in progress. */
+    public float takeSwipeOffsetPx() {
+        float dx = getTranslationX();
+        setTranslationX(0);
+        settling = true;
+        return dx;
     }
 
     private float clampSwipeDx(float dx) {
@@ -820,26 +1009,26 @@ public class NativeMapContainer extends FrameLayout {
         return dx;
     }
 
-    /** The touch must start on the 28 dp edge for the direction
-     * it can take, and never on a button, the layers panel or
-     * the handle (JS: modeSwipeQualifies). */
+    /** The touch must start on the 28 dp right edge — the
+     * container lives only in the driving tab and its mode is
+     * always driving — and never on a button, the layers
+     * panel, the handle or the tab arrow. A pan starting
+     * anywhere else never arms the swipe, so the map pan
+     * keeps working. */
     private boolean swipeQualifies(MotionEvent ev) {
         float x = ev.getX();
         float y = ev.getY();
         if (isInsideChrome(x, y)) return false;
-        int mode = mapView.getMode();
-        if (x <= dp(SWIPE_EDGE_DP)) {
-            return mode == NativeMapView.MODE_NORMAL;
-        }
         if (x >= getWidth() - dp(SWIPE_EDGE_DP)) {
-            return mode == NativeMapView.MODE_DRIVING;
+            return mapView.getMode() == NativeMapView.MODE_DRIVING;
         }
         return false;
     }
 
     private boolean isInsideChrome(float x, float y) {
         View[] chrome = { layersBtn, layersScroll, myLocBtn, zoomInBtn,
-                zoomOutBtn, handleView, phoneChip };
+                zoomOutBtn, handleView, phoneChip, northBtn,
+                tabArrowBtn };
         for (View v : chrome) {
             if (v == null || v.getVisibility() != View.VISIBLE) continue;
             int[] loc = new int[2];
@@ -863,30 +1052,6 @@ public class NativeMapContainer extends FrameLayout {
                     @Override
                     public void run() {
                         settling = false;
-                    }
-                }).start();
-    }
-
-    /** Slide out in the drag direction, flip the mode
-     * off-screen, slide back in from the other side. */
-    private void settleSlide(final String newMode, final int dir) {
-        settling = true;
-        final float w = getWidth();
-        animate().translationX(dir * w).setDuration(220)
-                .withEndAction(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (listener != null) {
-                            listener.onModeSwipe(newMode);
-                        }
-                        setTranslationX(-dir * w);
-                        animate().translationX(0).setDuration(200)
-                                .withEndAction(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        settling = false;
-                                    }
-                                }).start();
                     }
                 }).start();
     }

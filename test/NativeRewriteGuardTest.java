@@ -448,13 +448,15 @@ public class NativeRewriteGuardTest {
         // visible; v1.10.68 reverts that at the user's
         // order (tab bar hidden in driving mode again —
         // see the v1.10.68 section below), but the native
-        // exit-driving swipe stays.
-        check(main.contains(
-                "driving ? View.GONE : View.VISIBLE"),
-                "67/68: tab bar hides in driving mode again");
-        check(!main.contains(
-                "tabBar.setVisibility(View.VISIBLE);"),
-                "67/68: tab bar is never forced visible");
+        // exit-driving swipe stays. (v1.10.74 round 7) The
+        // tab bar is GONE entirely now: driving mode no
+        // longer hides a bar (there is none to hide) — the
+        // driving tab is left by swipe, the tab arrow, or
+        // Back.
+        check(!main.contains("tabBar"),
+                "67/68/round7: no tab bar at all");
+        check(!main.contains("TabBarAutoHide"),
+                "67/68/round7: no tab-bar auto-hide either");
         // The panel's leftward swipe exits driving mode
         // natively (the page's old mode swipe, restored):
         // 60 dp, dominant over vertical, once per touch,
@@ -559,7 +561,9 @@ public class NativeRewriteGuardTest {
         // hideNativeMusicPage to re-assert the panel. The
         // panel runs beside the page in the music tab and is
         // moved back there whenever the tab activates.
-        check(main.contains("movePanelTo(musicTab, panelW,"),
+        // (Round 6) The cast is required: musicTab is declared
+        // as a View and movePanelTo takes a ViewGroup.
+        check(main.contains("movePanelTo((ViewGroup) musicTab, panelW,"),
                 "68: music tab activation returns the panel beside the page");
         // (4) Transport buttons reverted to v1.10.66.
         check(layout.contains(

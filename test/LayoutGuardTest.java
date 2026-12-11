@@ -45,12 +45,15 @@ public class LayoutGuardTest {
 
         // (v1.10.17) the mini seek bar floats ON the map: it is
         // a child of the content FrameLayout, not a docked row
-        // below it. In the old layout nothing closed a
-        // FrameLayout between the bar and the tab bar; now the
-        // content FrameLayout's close comes after the bar.
-        int tabBar = xml.indexOf("android:id=\"@+id/tabBar\"");
-        check(tabBar > id, "tab bar follows the seek bar");
-        check(xml.substring(id, tabBar).contains("</FrameLayout>"),
+        // below it — the content FrameLayout's close comes
+        // after the bar. (v1.10.74 round 7) The tab bar is
+        // GONE entirely, so there is no tab bar after the bar
+        // any more: assert it does not exist at all.
+        check(!xml.contains("android:id=\"@+id/tabBar\""),
+                "round 7: no tabBar in the layout");
+        check(!xml.contains("tripsTabButton"),
+                "round 7: no tab buttons in the layout");
+        check(xml.substring(id).contains("</FrameLayout>"),
                 "miniSeekBar sits inside the content FrameLayout");
         String barTag = xml.substring(id, tagEnd);
         check(barTag.contains("android:layout_gravity=\"bottom\""),

@@ -286,6 +286,166 @@ public class NativeMapGuardTest {
                 "setDrivingModeUi switches tabs through showTab");
         check(main2.contains("applyLiveMode();"),
                 "setDrivingModeUi updates the map mode");
+
+        // ---- Round 7 (user orders 2026-12-11 08:16): the tab
+        // bar is GONE (swipe + arrow navigate), the tab page
+        // slides fully, the global seek bar hides on the music
+        // tab, the twist follows the fingers. The round-6
+        // auto-hide is deleted with the bar — nothing to hide.
+        // 1. Tab bar gone: no auto-hide class, no bar field or
+        // wiring; the swipe tracker and the adjacent-tab switch
+        // exist instead.
+        check(!main2.contains("TabBarAutoHide"),
+                "round 7: no TabBarAutoHide anywhere");
+        check(!main2.contains("tabBarHideRunnable"),
+                "round 7: no hide-timer runnable");
+        check(!main2.contains("hideTabBar()"),
+                "round 7: no hideTabBar");
+        check(!main2.contains("showTabBar()"),
+                "round 7: no showTabBar");
+        check(!main2.contains("restartTabBarHideTimer()"),
+                "round 7: no hide-timer restart");
+        check(main2.contains("TabSwipe"),
+                "round 7: swipe tracker drives tab switches");
+        check(main2.contains("dispatchTouchEvent"),
+                "round 7: Activity intercepts touches for swipes");
+        check(main2.contains("showTabAdjacent("),
+                "round 7: adjacent-tab switch exists");
+        check(main2.contains("isTabSwipeStartAllowed("),
+                "round 7: swipe start is gated (SeekBar/island/detail)");
+        check(!new File(
+                "app/src/main/java/com/cartracker/app/TabBarAutoHide.java")
+                .isFile(),
+                "round 7: TabBarAutoHide.java deleted");
+        check(!new File("test/TabBarAutoHideTest.java").isFile(),
+                "round 7: TabBarAutoHideTest.java deleted");
+        // 2. Panel menu resizes the map: the map width shrinks
+        // by the panel's 25% while the menu is open, the
+        // overlay width is 0 (the view's own width IS the
+        // visible width), and the handle no longer slides.
+        check(main2.contains("applyDriveMapWidth("),
+                "panel menu resizes the map width");
+        check(main2.contains("setPanelOverlayWidthPx(0)"),
+                "panel menu reports a zero overlay width");
+        check(!container.contains("rightMargin = open"),
+                "handle no longer slides when the menu opens");
+        // 3. Manual rotation: two-finger twist accumulates a
+        // manual rotation (shortest delta across the +/-180
+        // seam), the listener reports it, and a tap on the
+        // north indicator resets it to automatic. (Round 7)
+        // the twist follows the fingers: the stored rotation
+        // moves opposite to the finger delta (applyTwistDeg),
+        // and sub-threshold steps accumulate instead of
+        // being dropped (twistAccumulate).
+        check(view.contains("applyManualRotation("),
+                "two-finger twist applies a manual rotation");
+        check(view.contains("resetManualRotation()"),
+                "manual rotation can be reset to automatic");
+        check(view.contains("onRotationChanged("),
+                "view reports rotation changes");
+        check(view.contains("manualRotActive"),
+                "view tracks whether the rotation is manual");
+        check(math.contains("rotationDeltaDeg"),
+                "rotation uses the shortest signed delta");
+        check(math.contains("normalizeAngleDeg"),
+                "rotation angles are normalized");
+        check(math.contains("applyTwistDeg"),
+                "round 7: twist follows the fingers");
+        check(math.contains("twistAccumulate"),
+                "round 7: twist steps accumulate");
+        check(view.contains("twistPendingDeg"),
+                "round 7: view keeps the pending twist amount");
+        // 4. North indicator: a slot in the chrome layout, a
+        // compass drawable, and a tap that resets the rotation.
+        check(chrome.contains("NORTH_BTN_DP"),
+                "chrome layout has a north-indicator slot");
+        check(container.contains("ic_north"),
+                "container wires the north drawable");
+        check(container.contains("updateNorthIndicator("),
+                "container updates the north indicator");
+        check(container.contains("resetManualRotation()"),
+                "north indicator tap resets the rotation");
+        check(read("app/src/main/res/drawable/ic_north.xml")
+                        .contains("#DC2626"),
+                "north indicator needle is red");
+        // 5. Full page slide (round 7 — replaces the round-6
+        // fade + 24 dp nudge): the outgoing page slides fully
+        // out and the incoming page fully in, with a
+        // decelerating interpolator, in the switch direction.
+        check(main2.contains("animateTabSwitch("),
+                "round 7: full page slide replaces the nudge");
+        check(!main2.contains("animateTabIn("),
+                "round 7: round-6 fade+nudge is gone");
+        check(main2.contains("finishTabSwitch()"),
+                "round 7: pending slide is finalised on re-switch");
+        check(main2.contains("DecelerateInterpolator"),
+                "tab switch eases out");
+        // 6. Driving-tab arrow (round 7): a small left-pointing
+        // arrow, top-right beside the north indicator; tap goes
+        // to the music tab; hidden while the panel menu is open.
+        check(chrome.contains("TAB_ARROW_DP"),
+                "round 7: chrome layout has a tab-arrow slot");
+        check(container.contains("ic_tab_arrow"),
+                "round 7: container wires the tab-arrow drawable");
+        check(container.contains("onTabArrow()"),
+                "round 7: container reports the arrow tap");
+        check(container.contains("panelMenuOpen"),
+                "round 7: container tracks the panel-menu state");
+        check(main2.contains("onTabArrow()"),
+                "round 7: arrow tap wired in the Activity");
+        check(read("app/src/main/res/drawable/ic_tab_arrow.xml")
+                        .contains("#0F172A"),
+                "round 7: tab arrow is dark like the other icons");
+        // 7. Global seek bar (round 7): hidden on the music
+        // tab only — the music page has its own bar — and kept
+        // everywhere else.
+        check(main2.contains("setMiniSeekBarShown("),
+                "round 7: global seek bar gated per tab");
+        check(main2.contains("currentTab != TAB_MUSIC"),
+                "round 7: global seek bar hidden on music tab");
+        // 8. Container edge swipe is a tab swipe now (round 7):
+        // the mode swipe and its slide are gone.
+        check(container.contains("onTabSwipe("),
+                "round 7: container edge swipe reports tab swipes");
+        check(!container.contains("onModeSwipe("),
+                "round 7: mode swipe is gone");
+        check(!container.contains("settleSlide("),
+                "round 7: mode-flip slide is gone");
+        // 6. Dark settings tab: dark background, dark buttons,
+        // light text, light checkbox tint — no light-mode
+        // colors left in the settings tab.
+        String xml = read(
+                "app/src/main/res/layout/activity_main.xml");
+        int s0 = xml.indexOf("settingsTab");
+        int s1 = xml.indexOf("musicTab", s0);
+        String settings = xml.substring(s0, s1);
+        check(settings.contains("android:background=\"#0F172A\""),
+                "settings tab has a dark background");
+        check(settings.contains("btn_secondary_dark"),
+                "settings buttons use the dark secondary style");
+        check(!settings.contains("@color/text_primary"),
+                "settings has no light-mode primary text");
+        check(!settings.contains("@color/text_secondary"),
+                "settings has no light-mode secondary text");
+        check(!settings.contains("@color/text_muted"),
+                "settings has no light-mode muted text");
+        check(settings.contains("buttonTint=\"#E2E8F0\""),
+                "settings checkboxes are tinted light");
+        check(read(
+                "app/src/main/res/drawable/btn_secondary_dark.xml")
+                        .contains("#1E293B"),
+                "dark secondary button is dark slate");
+        // 7. QR auto-hide on connect: the dialog checks the
+        // phone-connected state on every refresh, hides the QR
+        // image when connected, and stops the refresh loop.
+        check(main2.contains("connectQrConnected"),
+                "QR dialog tracks whether the phone connected");
+        check(main2.contains("isConnectedJson("),
+                "QR dialog reads the phone-connected state");
+        check(main2.contains("متصل شد ✓"),
+                "QR dialog shows the connected label");
+        check(main2.contains("if (connectQrConnected) return;"),
+                "QR refresh loop stops after the phone connects");
         System.out.println("NativeMapGuardTest: " + checks
                 + " checks passed");
     }

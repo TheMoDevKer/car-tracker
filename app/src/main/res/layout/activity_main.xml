@@ -181,6 +181,7 @@
             android:id="@+id/settingsTab"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="#0F172A"
             android:visibility="gone">
 
             <LinearLayout
@@ -195,7 +196,7 @@
                     android:text="تنظیمات"
                     android:textSize="20sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <TextView
                     android:id="@+id/statusText"
@@ -204,14 +205,14 @@
                     android:layout_marginTop="12dp"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <TextView
                     android:id="@+id/storageText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="#94A3B8"
                     android:layout_marginTop="2dp" />
 
                 <Button
@@ -219,8 +220,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:background="@drawable/btn_secondary"
-                    android:textColor="@color/text_primary"
+                    android:background="@drawable/btn_secondary_dark"
+                    android:textColor="#E2E8F0"
                     android:textSize="15sp"
                     android:text="خروجی بازهٔ زمانی" />
 
@@ -229,8 +230,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="@drawable/btn_secondary"
-                    android:textColor="@color/text_primary"
+                    android:background="@drawable/btn_secondary_dark"
+                    android:textColor="#E2E8F0"
                     android:textSize="15sp"
                     android:text="تغییر رمز" />
 
@@ -258,7 +259,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="@color/text_secondary" />
+                    android:textColor="#94A3B8" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -267,7 +268,7 @@
                     android:text="بازهٔ ثبت نقاط"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -280,8 +281,8 @@
                         android:id="@+id/intervalMinus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/btn_secondary"
-                        android:textColor="@color/text_primary"
+                        android:background="@drawable/btn_secondary_dark"
+                        android:textColor="#E2E8F0"
                         android:textSize="18sp"
                         android:text="−" />
 
@@ -292,15 +293,15 @@
                         android:layout_weight="1"
                         android:gravity="center"
                         android:textSize="16sp"
-                        android:textColor="@color/text_primary"
+                        android:textColor="#E2E8F0"
                         android:text="۱ ثانیه" />
 
                     <Button
                         android:id="@+id/intervalPlus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/btn_secondary"
-                        android:textColor="@color/text_primary"
+                        android:background="@drawable/btn_secondary_dark"
+                        android:textColor="#E2E8F0"
                         android:textSize="18sp"
                         android:text="+" />
                 </LinearLayout>
@@ -312,7 +313,7 @@
                     android:text="شفافیت نمودار سفر"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -334,7 +335,7 @@
                         android:layout_height="wrap_content"
                         android:paddingStart="8dp"
                         android:textSize="16sp"
-                        android:textColor="@color/text_primary"
+                        android:textColor="#E2E8F0"
                         android:text="۲۲٪" />
                 </LinearLayout>
 
@@ -349,7 +350,7 @@
                     android:text="شفافیت نوار پیشرفت"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -371,7 +372,7 @@
                         android:layout_height="wrap_content"
                         android:paddingStart="8dp"
                         android:textSize="16sp"
-                        android:textColor="@color/text_primary"
+                        android:textColor="#E2E8F0"
                         android:text="۳۰٪" />
                 </LinearLayout>
 
@@ -390,7 +391,7 @@
                     android:text="شفافیت جزیره"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -412,7 +413,7 @@
                         android:layout_height="wrap_content"
                         android:paddingStart="8dp"
                         android:textSize="16sp"
-                        android:textColor="@color/text_primary"
+                        android:textColor="#E2E8F0"
                         android:text="۲۰٪" />
                 </LinearLayout>
 
@@ -430,7 +431,7 @@
                     android:text="رقص نور"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <LinearLayout
                     android:id="@+id/lightDanceRow"
@@ -450,14 +451,14 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:textSize="16sp"
-                        android:textColor="@color/text_primary" />
+                        android:textColor="#E2E8F0" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="‹"
                         android:textSize="22sp"
-                        android:textColor="@color/text_muted" />
+                        android:textColor="#94A3B8" />
                 </LinearLayout>
 
                 <!-- (v1.10.56) Manual device-library re-scan:
@@ -473,7 +474,7 @@
                     android:text="آهنگ‌های دستگاه"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <LinearLayout
                     android:id="@+id/localSyncRow"
@@ -493,45 +494,48 @@
                         android:layout_weight="1"
                         android:text="همگام‌سازی دستی"
                         android:textSize="16sp"
-                        android:textColor="@color/text_primary" />
+                        android:textColor="#E2E8F0" />
 
                     <TextView
                         android:id="@+id/localSyncValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textSize="16sp"
-                        android:textColor="@color/text_muted" />
+                        android:textColor="#94A3B8" />
                 </LinearLayout>
 
                 <CheckBox
                     android:id="@+id/phoneGpsCheck"
+                    android:buttonTint="#E2E8F0"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:text="GPS گوشی (وقتی وصل است)"
                     android:textSize="16sp"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <CheckBox
                     android:id="@+id/swapHwMediaKeysCheck"
+                    android:buttonTint="#E2E8F0"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:text="جابجایی دکمه‌های بعدی/قبلی"
                     android:textSize="16sp"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <!-- (v1.10.31) Diagnostics log: OFF by default,
                      the user turns it on by hand when the
                      auto-hotspot / BT link misbehaves. -->
                 <CheckBox
                     android:id="@+id/logCheck"
+                    android:buttonTint="#E2E8F0"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:text="لاگ تشخیصی (برای بررسی مشکل اتصال)"
                     android:textSize="16sp"
-                    android:textColor="@color/text_primary" />
+                    android:textColor="#E2E8F0" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -918,60 +922,9 @@
 
     </FrameLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/divider" />
-
-    <!-- Bottom tabs: trips (right), settings, map, driving (left)
-         in RTL. -->
-    <LinearLayout
-        android:id="@+id/tabBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:background="@color/surface"
-        android:padding="6dp">
-
-        <Button
-            android:id="@+id/tripsTabButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp"
-            android:text="سفرها" />
-
-        <Button
-            android:id="@+id/settingsTabButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp"
-            android:text="تنظیمات" />
-
-        <Button
-            android:id="@+id/musicTabButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp"
-            android:text="موزیک" />
-
-        <Button
-            android:id="@+id/driveTabButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp"
-            android:text="رانندگی" />
-    </LinearLayout>
+    <!-- (v1.10.74 round 7) The tab bar is GONE entirely: the
+         user ordered it removed, and adjacent tabs are reached
+         by swiping left/right (or by the driving tab's arrow).
+         The content FrameLayout above now fills the screen. -->
 
 </LinearLayout>
