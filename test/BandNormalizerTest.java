@@ -101,7 +101,11 @@ public class BandNormalizerTest {
         check(q0[10] < 0.3f, "no pump right after the drop, got "
                 + q0[10]);
         float[] qLate = feed(pump, quiet, 31 * 33L, 90);
-        check(qLate[10] > 0.5f,
+        // (v1.10.74 round 22) ~0.49 on the TARGET scale
+        // (was ~0.70 before the target): the quiet treble
+        // still adapts up clearly, just from the new
+        // typical level of 0.75 instead of 1.0.
+        check(qLate[10] > 0.4f,
                 "quiet treble adapts up gradually, got "
                         + qLate[10]);
 
@@ -119,16 +123,43 @@ public class BandNormalizerTest {
         check(mute.follower(5) < 0.9f,
                 "follower decays while inaudible");
 
-        // A band at its sustained peak reads ~1.0, a band
-        // at half its peak reads ~0.43 (gamma 1.25 pulls
-        // the 0.51 gain-corrected value down a little).
+        // (v1.10.74 round 22) A band at its sustained
+        // peak reads ~0.70 now (TARGET_LEVEL 0.75 after
+        // gamma), not ~1.0 — that is the fix: the old
+        // scale left no headroom, so the bass bands sat
+        // pinned at the ceiling in a loud mix. A band at
+        // half its peak reads ~0.30 (gamma 1.25 pulls
+        // the 0.38 gain-corrected value down a little).
         BandNormalizer peak = new BandNormalizer();
         float[] loud = flat(0.8f);
         feed(peak, loud, 0, 30);
         float[] half = flat(0.4f);
         float[] h = peak.normalize(half, true, 31 * 33L);
-        check(h[5] > 0.35f && h[5] < 0.65f,
-                "half-peak band reads ~0.43, got " + h[5]);
+        check(h[5] > 0.25f && h[5] < 0.55f,
+                "half-peak band reads ~0.30, got " + h[5]);
+
+        // (v1.10.74 round 22) REGRESSION — the reported
+        // bug: a sustained loud mix pinned every band at
+        // the ceiling. With every band at 0.9 the old
+        // gain mapped typical -> 1.0; now the sustained
+        // level reads ~0.70 with headroom above it.
+        BandNormalizer loudMix = new BandNormalizer();
+        float[] lm = feed(loudMix, flat(0.9f), 0, 30);
+        check(lm[0] > 0.5f && lm[0] < 0.85f,
+                "sustained loud mix reads ~0.70, got "
+                        + lm[0]);
+        check(lm[10] > 0.5f && lm[10] < 0.85f,
+                "sustained loud mix treble reads ~0.70, got "
+                        + lm[10]);
+        // ...but a genuine peak above the sustained
+        // level still punches to the top.
+        BandNormalizer punch = new BandNormalizer();
+        feed(punch, flat(0.5f), 0, 30);
+        float[] pk = punch.normalize(flat(1.0f), true,
+                30 * 33L);
+        check(pk[0] > 0.9f,
+                "peak above sustained level punches, got "
+                        + pk[0]);
 
         // (v1.10.74 round 19) The follower never pins at
         // 1.0: a sustained full-scale passage clamps it

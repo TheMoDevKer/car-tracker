@@ -736,16 +736,16 @@ public class NativeRewriteGuardTest {
                 "71: speed is 48 sp (was 56)");
         check(panelLayout.contains("android:textSize=\"24sp\""),
                 "71: street is 24 sp (was 30)");
-        // (v1.10.72) The view is 58 dp tall now: the 40 dp
-        // strip + the 18 dp mirror under it.
+        // (v1.10.74 round 22) The view is 70 dp tall now:
+        // the 48 dp strip + the 22 dp mirror under it.
         check(panelLayout.contains(
-                "android:layout_height=\"58dp\""),
-                "71/72: dance view is 58 dp (40 strip + 18 mirror)");
+                "android:layout_height=\"70dp\""),
+                "71/72/22: dance view is 70 dp (48 strip + 22 mirror)");
         check(!panel.contains("14f * density"),
                 "71: no 14 dp vertical padding left");
         String dance = java("NativeLightDanceView.java");
-        check(dance.contains("STRIP_H_DP = 40f"),
-                "71: dance strip height constant is 40 dp");
+        check(dance.contains("STRIP_H_DP = 48f"),
+                "22: dance strip height constant is 48 dp");
         // Bug 2 (user report, same screenshots): the player
         // STILL was not centred — the screenshots DO show
         // v1.10.70 (queue 366 px = 3/7 of the portrait
@@ -868,20 +868,21 @@ public class NativeRewriteGuardTest {
                 "72: widths still come from the WindowManager");
         // (3) Mirror under the dance (user order: a mirror
         // with LESS transparency, prettier). The strip
-        // stays 40 dp; the mirror is 18 dp (45%) below it,
-        // starting at 0.55 alpha and fading to 0. The view
-        // is 58 dp tall in total; the Settings previews
+        // is 48 dp (v1.10.74 round 22, was 40); the mirror
+        // is 22 dp (46%) below it, starting at 0.55 alpha
+        // and fading to 0. The view is 70 dp tall in
+        // total; the Settings previews
         // (LightDancePreviewView, a separate class) do NOT
         // get the mirror.
         String dance72 = java("NativeLightDanceView.java");
-        check(dance72.contains("STRIP_H_DP = 40f"),
-                "72: dance strip is still 40 dp");
-        check(dance72.contains("MIRROR_H_DP = 18f"),
-                "72: mirror is 18 dp (45% of the strip)");
+        check(dance72.contains("STRIP_H_DP = 48f"),
+                "72: dance strip is 48 dp");
+        check(dance72.contains("MIRROR_H_DP = 22f"),
+                "72: mirror is 22 dp (46% of the strip)");
         check(dance72.contains("MIRROR_START_ALPHA = 0.55f"),
                 "72: mirror starts at 0.55 alpha (less transparent)");
         check(dance72.contains("STRIP_H_DP + MIRROR_H_DP"),
-                "72: dance view is 58 dp tall in total");
+                "72: dance view is 70 dp tall in total");
         check(dance72.contains("drawStrip(canvas, stripH)"),
                 "72: strip painter is shared by strip and mirror");
         check(dance72.contains("canvas.scale(1f, -mirrorH / stripH)"),
@@ -891,21 +892,21 @@ public class NativeRewriteGuardTest {
         check(dance72.contains("saveLayer(0, stripH, w,"),
                 "72: mirror fades inside one saveLayer");
         check(panelLayout.contains(
-                "android:layout_height=\"58dp\""),
-                "72: dance view is 58 dp in the layout");
+                "android:layout_height=\"70dp\""),
+                "72: dance view is 70 dp in the layout");
         check(!java("LightDancePreviewView.java")
                 .contains("MIRROR_H_DP"),
                 "72: Settings previews do NOT get the mirror");
         // Vertical budget (no ScrollView anywhere): the
         // panel's fixed content at font scale 1.3 is
-        // ~318 dp — padding 20 + phone row 35 (QR 27 dp
+        // ~330 dp — padding 20 + phone row 35 (QR 27 dp
         // tall) + operator row 27 (net pill) + divider 7
         // + date 21 + GPS 28 + street 48 + speed 68 +
-        // dance 46 (6 margin + 40 strip) + mirror 18 —
+        // dance 54 (6 margin + 48 strip) + mirror 22 —
         // inside the ~367 dp usable phone landscape
-        // height (49 dp spare) and the 400 dp head unit
-        // (~280 dp at scale 1.0, 120 dp spare). Speed
-        // 48 sp, street 24 sp and the 40 dp strip are NOT
+        // height (37 dp spare) and the 400 dp head unit
+        // (~292 dp at scale 1.0, 108 dp spare). Speed
+        // 48 sp, street 24 sp and the 48 dp strip are NOT
         // shrunk; nothing is deleted; the dance + mirror
         // stay fully visible. (PanelBudgetTest proves the
         // same numbers as pure arithmetic.)
@@ -915,8 +916,8 @@ public class NativeRewriteGuardTest {
                 "72: speed is still 48 sp (not shrunk)");
         check(panelLayout.contains("android:textSize=\"24sp\""),
                 "72: street is still 24 sp (not shrunk)");
-        check(dance72.contains("STRIP_H_DP = 40f"),
-                "72: dance strip is still 40 dp (not shrunk)");
+        check(dance72.contains("STRIP_H_DP = 48f"),
+                "72: dance strip is 48 dp (not shrunk)");
 
         // ---- v1.10.73: cyclical title/artist scroller,
         // dark rounded dialog cards ----

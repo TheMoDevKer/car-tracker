@@ -4,7 +4,7 @@
      Sizes/colours are the page's CSS values (CSS px = dp):
      panel bg #0F172A, padding 10/12, date 14 #CBD5E1, GPS 14
      #94A3B8, street 24 bold, speed 48 bold
-     + "km/h" 16 #CBD5E1, dance 40 tall + 18 mirror. The page
+     + "km/h" 16 #CBD5E1, dance 48 tall + 22 mirror. The page
      is dir=rtl, so the rows are RTL; the panel itself is
      placed at the physical right by the integration agent
      (CSS right: 0). Inflated by DrivePanelView (merge root).
@@ -18,7 +18,10 @@
      number + km/h need no caption. With the captions
      gone, speed 48 sp, street 24 sp, dance 40 dp and
      10 dp vertical padding, the panel fits landscape
-     with the dance visible.
+     with the dance visible. (v1.10.74 round 22) The user
+     ordered the columns a bit taller: strip 40 -> 48 dp,
+     mirror 18 -> 22 dp (70 dp total) — the panel budget
+     test proves it still fits at font scale 1.5.
      (v1.10.72) The top-row icons are 1.5x (user order:
      battery 22x11 -> 33x17, signal 17x11 -> 25x17, QR
      18x18 -> 27x27). The old row already exactly filled
@@ -27,7 +30,7 @@
      MOVED out of the top row to the operator row below
      (network type belongs with the operator name) —
      nothing deleted, the pill is still in the panel.
-     The dance view is 58 dp tall: 40 dp strip + 18 dp
+     The dance view is 70 dp tall: 48 dp strip + 22 dp
      mirror reflection below it. -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -202,7 +205,7 @@
     <com.cartracker.app.NativeLightDanceView
         android:id="@+id/driveLightDance"
         android:layout_width="match_parent"
-        android:layout_height="58dp"
+        android:layout_height="70dp"
         android:layout_marginTop="6dp"
         android:visibility="gone" />
 

@@ -81,6 +81,20 @@ public final class BandNormalizer {
      * loud ones keep their height. */
     public static final float GAMMA = 1.25f;
 
+    /** (v1.10.74 round 22) The level a band reads when it
+     * sits exactly at its recent typical level. The old
+     * gain (1/follower) mapped typical -> 1.0, so in a
+     * loud mix every band whose raw level stayed high —
+     * the bass bands above all, one loud bin in a 1-2
+     * bin band reads near full scale on the dB map —
+     * sat pinned at the ceiling with no visible dynamics
+     * (the treble, whose raw fluctuates lower, still
+     * danced). Multiplying the gain by TARGET leaves
+     * headroom: a sustained band reads ~0.70 after
+     * gamma, a genuine peak above its recent level
+     * still punches to 1.0, and a dip reads low. */
+    public static final float TARGET_LEVEL = 0.75f;
+
     private final float[] follower =
             new float[LightDance.SPECTRUM_BANDS];
     /** (v1.10.74 round 19) One GLOBAL follower on the
@@ -134,11 +148,15 @@ public final class BandNormalizer {
                 // (v1.10.74 round 19) 50/50 gain mix: half
                 // the band's own follower, half the global
                 // one — the strip stops breathing as a
-                // block. Gamma 1.25 after the gain lifts
-                // the punch and suppresses creeping quiet
-                // bands. Output stays 0..1.
-                float gain = 0.5f / follower[b]
-                        + 0.5f / globalFollower;
+                // block. (Round 22) the mix is scaled by
+                // TARGET_LEVEL: without it a band at its
+                // typical level read 1.0 and the bass bands
+                // sat pinned at the ceiling in a loud mix.
+                // Gamma 1.25 after the gain lifts the punch
+                // and suppresses creeping quiet bands.
+                // Output stays 0..1.
+                float gain = (0.5f / follower[b]
+                        + 0.5f / globalFollower) * TARGET_LEVEL;
                 float v = level * gain;
                 if (v > 1.4f) v = 1.4f;
                 v = (float) Math.pow(v, GAMMA);

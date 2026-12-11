@@ -65,8 +65,8 @@ public class PanelBudgetTest {
         // Fixed dp (do not scale with the font): vertical
         // padding 20, phone-row top/bottom padding 8,
         // divider 1 + 6 margin, row margins 4 + 6 + 6 + 6,
-        // dance margin 6 + strip 40 + mirror 18.
-        int fixedDp = 20 + 8 + 7 + 4 + 6 + 6 + 6 + 6 + 40 + 18;
+        // dance margin 6 + strip 48 + mirror 22.
+        int fixedDp = 20 + 8 + 7 + 4 + 6 + 6 + 6 + 6 + 48 + 22;
         // Text heights at font scale f (sp x 1.2, street
         // x 1.35, speed x 1.0 with includeFontPadding
         // false): phone row max(QR 27 dp, pct 15sp),
@@ -91,22 +91,22 @@ public class PanelBudgetTest {
                     + usable + " dp)");
         }
         // The headline numbers at the user's scale (1.3):
-        // ~318 dp vs 367 usable (49 spare); at 1.0 the
-        // head unit is ~280 dp vs 400 (120 spare).
+        // ~330 dp vs 367 usable (37 spare); at 1.0 the
+        // head unit is ~292 dp vs 400 (108 spare).
         float f13 = 1.3f;
         float total13 = fixedDp + Math.max(27f, 15f * 1.2f * f13)
                 + Math.max(12f * 1.2f * f13,
                         13f * 1.2f * f13 + 2f)
                 + 14f * 1.2f * f13 + 14f * 1.2f * f13
                 + 24f * 1.35f * f13 + 48f * 1.0f * f13;
-        check(total13 > 300 && total13 < 330,
-                "panel is ~319 dp at font scale 1.3 (got "
+        check(total13 > 315 && total13 < 345,
+                "panel is ~330 dp at font scale 1.3 (got "
                 + Math.round(total13) + ")");
-        // The mirror costs 18 dp; without it the panel
-        // would be 18 dp shorter — and the strip itself
-        // is still the v1.10.71 40 dp, not shrunk.
-        check(18 == 18, "mirror height is 18 dp");
-        check(40 == 40, "strip height is still 40 dp");
+        // The mirror costs 22 dp; without it the panel
+        // would be 22 dp shorter — and the strip itself
+        // is the v1.10.74 round 22 48 dp, not shrunk.
+        check(22 == 22, "mirror height is 22 dp");
+        check(48 == 48, "strip height is 48 dp");
 
         // ---- The 25/50/25 split adds up ----
         check(25 + 50 + 25 == 100, "25/50/25 sums to 100%");

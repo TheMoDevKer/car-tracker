@@ -20,13 +20,16 @@ import android.view.View;
  * Native light dance under the driving speed (v1.10.65, agent A
  * of the native rewrite): the same 8 styles + off the HTML
  * canvas painted (livemap.html ldPaint, #driveLightDance —
- * 100% wide, 40 dp tall, margin-top 6 dp — v1.10.71
- * shrank it from 56 dp: the panel's fixed content
+ * 100% wide, 48 dp tall, margin-top 6 dp — v1.10.71
+ * shrank it from 56 dp to 40 dp: the panel's fixed content
  * overflowed the landscape height and the strip, the
- * last child, fell below the fold), drawn here in
+ * last child, fell below the fold; v1.10.74 round 22
+ * raised it back to 48 dp at the user's order ("a bit
+ * taller") — the panel budget test proves it still fits
+ * at font scale 1.5), drawn here in
  * native Canvas. (v1.10.72) A mirror reflection sits
  * under the strip: the same bars, flipped vertically and
- * squashed to 18 dp (45% of the strip), fading from
+ * squashed to 22 dp (46% of the strip), fading from
  * 0.55 alpha at the seam to 0 at the bottom — the user
  * ordered a mirror with LESS transparency than a faint
  * ghost, so it starts fairly visible. The mirror is
@@ -34,8 +37,8 @@ import android.view.View;
  * flipped transform (same style, colours, geometry and
  * live levels, same 33 ms ticker), then fading it with
  * a DST_IN gradient inside one saveLayer, so it animates
- * exactly in sync with the strip. The view is 58 dp
- * tall in total (40 strip + 18 mirror). The Settings
+ * exactly in sync with the strip. The view is 70 dp
+ * tall in total (48 strip + 22 mirror). The Settings
  * previews (LightDancePreviewView) are a separate class
  * and do NOT get the mirror — only the panel strip has
  * room for it. The style math is NOT reimplemented: bar
@@ -72,13 +75,16 @@ public class NativeLightDanceView extends View {
      * the smoothing want the finer tick. 16 bars of fill
      * rects are cheap at 60 fps. */
     private static final long PAINT_MS = 16;
-    /** Strip height, dp (LD_H = 40 on the page, v1.10.71 —
-     * was 56; see the class comment). */
-    private static final float STRIP_H_DP = 40f;
+    /** Strip height, dp (LD_H = 48 on the page, v1.10.74
+     * round 22 — was 40 since v1.10.71, raised a bit at
+     * the user's order; the panel budget test proves it
+     * still fits at font scale 1.5). */
+    private static final float STRIP_H_DP = 48f;
     /** Mirror height, dp (v1.10.72): the flipped reflection
-     * under the strip is 45% of the strip height. The view
-     * is STRIP_H_DP + MIRROR_H_DP = 58 dp tall in total. */
-    private static final float MIRROR_H_DP = 18f;
+     * under the strip is 46% of the strip height
+     * (v1.10.74 round 22, was 18). The view is
+     * STRIP_H_DP + MIRROR_H_DP = 70 dp tall in total. */
+    private static final float MIRROR_H_DP = 22f;
     /** Mirror starting alpha, at the seam with the strip
      * (v1.10.72): 0.55 — deliberately LESS transparent
      * than a faint ghost reflection, per the user's order
@@ -323,7 +329,7 @@ public class NativeLightDanceView extends View {
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         float density = getResources().getDisplayMetrics().density;
-        // (v1.10.72) Strip + mirror: 40 + 18 = 58 dp.
+        // (v1.10.74 round 22) Strip + mirror: 48 + 22 = 70 dp.
         int h = (int) ((STRIP_H_DP + MIRROR_H_DP) * density + 0.5f);
         setMeasuredDimension(
                 resolveSize(getSuggestedMinimumWidth(), widthSpec),

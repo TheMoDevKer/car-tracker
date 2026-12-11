@@ -1499,6 +1499,19 @@ grep -q "count\[band\]++" \
 grep -q "count\[band\]++" \
     app/src/main/java/com/cartracker/app/SpectrumAnalyzer.java \
     || { echo "FAIL: phone spectrum must divide by bin count"; exit 1; }
+# (v1.10.74 round 22) The dance must be normalised to a
+# target below the ceiling: the old 1/follower gain mapped
+# a band at its typical level to 1.0, so in a loud mix the
+# bass bands sat pinned at the ceiling. And the columns
+# are a bit taller (strip 48 dp, mirror 22 dp, 70 total)
+# at the user's order — the panel budget test proves it
+# still fits at font scale 1.5.
+grep -q "TARGET_LEVEL" \
+    app/src/main/java/com/cartracker/app/BandNormalizer.java \
+    || { echo "FAIL: normaliser target level missing"; exit 1; }
+grep -q "STRIP_H_DP = 48f" \
+    app/src/main/java/com/cartracker/app/NativeLightDanceView.java \
+    || { echo "FAIL: dance strip must be 48 dp"; exit 1; }
 grep -q "topRow + ROUTE_BTN_DP + ROW_GAP_DP" \
     app/src/main/java/com/cartracker/app/MapChromeLayout.java \
     || { echo "FAIL: north must sit one row below the routing button"; exit 1; }
