@@ -270,6 +270,149 @@ public final class NativeMapMath {
         return new double[] { 0, pending };
     }
 
+    // ---- Perspective view (v1.10.74 round 9) ----
+    // A settings option ("دید پرسپکتیو") tilts the driving-mode
+    // map like a navigation app: the far (top) edge of the view
+    // is narrower than the near (bottom) edge, so the road ahead
+    // looks farther away. Implemented as one homography
+    // (content rect -> screen trapezoid) applied to the tile
+    // layer only; labels and the live marker are drawn in
+    // screen space afterwards, at perspective-mapped positions
+    // and upright (see NativeMapLabels.screenLabelRot), so the
+    // perspective never skews or flips a name.
+
+    /** Perspective angle range (deg): 0 = top-down. */
+    public static final double PERSPECTIVE_MIN_DEG = 0;
+    public static final double PERSPECTIVE_MAX_DEG = 60;
+    /** Default angle (deg): the usual navigation-app tilt. */
+    public static final double PERSPECTIVE_DEFAULT_DEG = 45;
+    /** Settings slider step (deg). */
+    public static final double PERSPECTIVE_STEP_DEG = 5;
+
+    /** Clamp a perspective angle to [0, 60]. */
+    public static double clampPerspectiveAngle(double deg) {
+        if (deg < PERSPECTIVE_MIN_DEG) return PERSPECTIVE_MIN_DEG;
+        if (deg > PERSPECTIVE_MAX_DEG) return PERSPECTIVE_MAX_DEG;
+        return deg;
+    }
+
+    /** Top-edge width of the perspective trapezoid, as a
+     * fraction of the view width: cos(angle) — 1 at 0 deg
+     * (top-down, identity) and 0.5 at 60 deg. */
+    public static double perspectiveTopFrac(double angleDeg) {
+        double a = clampPerspectiveAngle(angleDeg);
+        return Math.cos(a * Math.PI / 180.0);
+    }
+
+    /**
+     * Homography (row-major 3x3, h33 = 1) mapping the content
+     * rect (0,0)-(w,h) onto the perspective trapezoid: the top
+     * edge shrinks to w * cos(angle), centred, at y = 0; the
+     * bottom edge stays full width at y = h. At angle <= 0 the
+     * exact identity is returned, so "off" is bit-for-bit the
+     * old top-down map. Solved from the 4 corner pairs by
+     * Gaussian elimination (8x8, partial pivoting).
+     */
+    public static double[] perspectiveMatrix(double w, double h,
+            double angleDeg) {
+        double[] ident = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        if (w <= 0 || h <= 0) return ident;
+        double a = clampPerspectiveAngle(angleDeg);
+        if (a <= 0) return ident;
+        double tw = w * perspectiveTopFrac(a);
+        double cx = w / 2.0;
+        double[][] src = { { 0, 0 }, { w, 0 }, { w, h }, { 0, h } };
+        double[][] dst = {
+            { cx - tw / 2.0, 0 }, { cx + tw / 2.0, 0 },
+            { w, h }, { 0, h } };
+        // Unknowns: h11 h12 h13 h21 h22 h23 h31 h32 (h33 = 1).
+        double[][] m = new double[8][9];
+        for (int i = 0; i < 4; i++) {
+            double x = src[i][0];
+            double y = src[i][1];
+            double u = dst[i][0];
+            double v = dst[i][1];
+            m[2 * i][0] = x;
+            m[2 * i][1] = y;
+            m[2 * i][2] = 1;
+            m[2 * i][3] = 0;
+            m[2 * i][4] = 0;
+            m[2 * i][5] = 0;
+            m[2 * i][6] = -u * x;
+            m[2 * i][7] = -u * y;
+            m[2 * i][8] = u;
+            m[2 * i + 1][0] = 0;
+            m[2 * i + 1][1] = 0;
+            m[2 * i + 1][2] = 0;
+            m[2 * i + 1][3] = x;
+            m[2 * i + 1][4] = y;
+            m[2 * i + 1][5] = 1;
+            m[2 * i + 1][6] = -v * x;
+            m[2 * i + 1][7] = -v * y;
+            m[2 * i + 1][8] = v;
+        }
+        for (int col = 0; col < 8; col++) {
+            int piv = col;
+            for (int r = col + 1; r < 8; r++) {
+                if (Math.abs(m[r][col]) > Math.abs(m[piv][col])) {
+                    piv = r;
+                }
+            }
+            if (Math.abs(m[piv][col]) < 1e-12) return ident;
+            double[] tmp = m[col];
+            m[col] = m[piv];
+            m[piv] = tmp;
+            for (int r = col + 1; r < 8; r++) {
+                double f = m[r][col] / m[col][col];
+                for (int c = col; c < 9; c++) {
+                    m[r][c] -= f * m[col][c];
+                }
+            }
+        }
+        double[] x = new double[8];
+        for (int r = 7; r >= 0; r--) {
+            double s = m[r][8];
+            for (int c = r + 1; c < 8; c++) {
+                s -= m[r][c] * x[c];
+            }
+            x[r] = s / m[r][r];
+        }
+        return new double[] {
+            x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], 1 };
+    }
+
+    /** Apply a row-major 3x3 homography to (x, y) (with the
+     * perspective divide). */
+    public static double[] applyHomography(double[] m, double x,
+            double y) {
+        double w = m[6] * x + m[7] * y + m[8];
+        if (Math.abs(w) < 1e-12) return new double[] { x, y };
+        return new double[] {
+            (m[0] * x + m[1] * y + m[2]) / w,
+            (m[3] * x + m[4] * y + m[5]) / w };
+    }
+
+    /** Inverse of a row-major 3x3 homography (adjugate /
+     * determinant); the identity when singular. */
+    public static double[] invertHomography(double[] m) {
+        double[] ident = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        double det = m[0] * (m[4] * m[8] - m[5] * m[7])
+                - m[1] * (m[3] * m[8] - m[5] * m[6])
+                + m[2] * (m[3] * m[7] - m[4] * m[6]);
+        if (Math.abs(det) < 1e-12) return ident;
+        double inv = 1.0 / det;
+        return new double[] {
+            (m[4] * m[8] - m[5] * m[7]) * inv,
+            (m[2] * m[7] - m[1] * m[8]) * inv,
+            (m[1] * m[5] - m[2] * m[4]) * inv,
+            (m[5] * m[6] - m[3] * m[8]) * inv,
+            (m[0] * m[8] - m[2] * m[6]) * inv,
+            (m[2] * m[3] - m[0] * m[5]) * inv,
+            (m[3] * m[7] - m[4] * m[6]) * inv,
+            (m[1] * m[6] - m[0] * m[7]) * inv,
+            (m[0] * m[4] - m[1] * m[3]) * inv };
+    }
+
     /**
      * Hyper Island fracs for a map rect whose right side is
      * covered by an overlay (v1.10.74 round 5 — the slide-in

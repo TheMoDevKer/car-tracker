@@ -392,6 +392,57 @@
                         android:text="۳۰٪" />
                 </LinearLayout>
 
+                <!-- (v1.10.74 round 9) Perspective view: the
+                     checkbox tilts the DRIVING-mode map like a
+                     navigation app; the slider sets the tilt
+                     angle, 0-60 degrees in 5-degree steps
+                     (SeekBar 0-12 x 5), default 45. Off (or any
+                     other mode) is the original top-down map.
+                     Labels stay upright under the perspective
+                     (see NativeMapLabels.screenLabelRot). -->
+                <CheckBox
+                    android:id="@+id/perspectiveCheck"
+                    android:buttonTint="#E2E8F0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="دید پرسپکتیو (حالت رانندگی)"
+                    android:textSize="16sp"
+                    android:textColor="#E2E8F0" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="زاویه دید"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="#E2E8F0" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <SeekBar
+                        android:id="@+id/perspectiveAngleBar"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="12" />
+
+                    <TextView
+                        android:id="@+id/perspectiveAngleValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="8dp"
+                        android:textSize="16sp"
+                        android:textColor="#E2E8F0"
+                        android:text="۴۵°" />
+                </LinearLayout>
+
                 <!-- (v1.10.15) Seek-bar transparency: the slider
                      shows transparency percent (0 = opaque,
                      100 = invisible), default 30%. It drives the

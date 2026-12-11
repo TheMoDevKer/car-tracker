@@ -391,12 +391,55 @@ public final class NativeMapLabels {
      * (JS: labelLocalRot): a street label sits along its road on
      * screen and flips 180 deg when upside-down; point labels
      * stay upright (rot).
+     *
+     * CONTAINER-RELATIVE (the JS model): this is the rotation
+     * of the label INSIDE the rotated map layer — the page's
+     * label divs lived inside #map.rot, so a point label needed
+     * +heading to cancel the layer's -heading, and a street
+     * label needed its tile angle. It is kept as a faithful
+     * port of the JS helper, but it must NOT be used for
+     * screen-space drawing: the native view draws labels AFTER
+     * canvas.restore(), i.e. in unrotated screen space, so
+     * applying this value rotates upright text by +heading —
+     * at heading 180 (driving south, or a 180-degree manual
+     * twist) every point label is upside-down and street
+     * labels are misaligned by the full heading (v1.10.74
+     * round 9). Use {@link #screenLabelRot} instead.
      */
     public static double labelLocalRot(boolean isStreet, double ang,
             double rot) {
         if (!isStreet) return rot;
         double screenAng = ((ang - rot + 540.0) % 360.0) - 180.0;
         return (screenAng > 90 || screenAng < -90) ? (ang + 180.0) : ang;
+    }
+
+    /**
+     * On-screen rotation of a label for the current map heading
+     * (v1.10.74 round 9 — the screen-space version of
+     * {@link #labelLocalRot}, for labels drawn AFTER the canvas
+     * rotation is restored, i.e. in unrotated screen space):
+     * - point labels (city / town / village / POI): 0, always
+     *   upright, at every heading;
+     * - street labels: the road's direction ON SCREEN, which is
+     *   its tile-space angle minus the heading (the canvas
+     *   rotates the map by -heading), normalised to [-180, 180)
+     *   and flipped by 180 deg into [-90, 90] so the text is
+     *   never upside-down — it sits along its road and reads
+     *   left-to-right (or right-to-left for Persian) at any
+     *   rotation, automatic heading or manual twist.
+     * In perspective mode the road direction varies across the
+     * screen, so pass perspectiveOn = true: every label is
+     * drawn upright (0) — the only rotation that stays readable
+     * under the perspective warp.
+     */
+    public static double screenLabelRot(boolean isStreet, double ang,
+            double heading, boolean perspectiveOn) {
+        if (perspectiveOn) return 0;
+        if (!isStreet) return 0;
+        double screenAng = ((ang - heading + 540.0) % 360.0) - 180.0;
+        if (screenAng > 90) screenAng -= 180;
+        else if (screenAng < -90) screenAng += 180;
+        return screenAng;
     }
 
     /**

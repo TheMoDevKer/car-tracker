@@ -3,6 +3,7 @@ package com.cartracker.app;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
@@ -171,6 +172,18 @@ public class NativeMapView extends View {
      * changes >= 0.5 deg, not every animation step. */
     private float lastReportedRotation = Float.NaN;
     private boolean lastReportedManual = false;
+    /** Perspective view (v1.10.74 round 9 — settings option
+     * "دید پرسپکتیو"): when enabled, the DRIVING-mode map is
+     * drawn through a homography that narrows the far (top)
+     * edge, like a navigation app. The angle is adjustable
+     * (0-60 deg, default 45); off (or any other mode) is the
+     * original top-down map. Labels and the live marker are
+     * drawn in screen space afterwards, at
+     * perspective-mapped positions and upright, so the warp
+     * never skews or flips a name. */
+    private boolean perspectiveEnabled = false;
+    private float perspectiveAngleDeg =
+            (float) NativeMapMath.PERSPECTIVE_DEFAULT_DEG;
 
     private boolean boundariesOn = false;
     private List<NativeMapBoundaries.Boundary> provinces;
@@ -815,11 +828,27 @@ public class NativeMapView extends View {
 
     /** Drag the map with the finger (JS: Leaflet drag). The drag
      * vector is inverse-rotated by the heading, so dragging works
-     * in screen space while the map is rotated. */
+     * in screen space while the map is rotated. Under
+     * perspective (v1.10.74 round 9) the drag is mapped back
+     * through the inverse homography at the pivot, so the map
+     * follows the finger at the point being dragged instead of
+     * sliding by a fixed screen delta. */
     private void panBy(float distanceX, float distanceY) {
         double heading = effectiveRotationDeg();
-        double[] r = NativeMapMath.rotatePoint(distanceX, distanceY,
-                0, 0, heading);
+        double[] r;
+        if (perspectiveMatrix() != null) {
+            double pivotX = getWidth() / 2.0;
+            double pivotY = getHeight() * CAR_Y_FRAC;
+            double[] p0 = screenToUnrotated((float) pivotX,
+                    (float) pivotY, heading);
+            double[] p1 = screenToUnrotated(
+                    (float) (pivotX + distanceX),
+                    (float) (pivotY + distanceY), heading);
+            r = new double[] { p1[0] - p0[0], p1[1] - p0[1] };
+        } else {
+            r = NativeMapMath.rotatePoint(distanceX, distanceY,
+                    0, 0, heading);
+        }
         double worldX = NativeMapMath.lonToWorldX(centerLon, zoom);
         double worldY = NativeMapMath.latToWorldY(centerLat, zoom);
         worldX += r[0];
@@ -865,14 +894,16 @@ public class NativeMapView extends View {
         invalidate();
     }
 
-    /** Screen point -> world px at zoom z (float), unrotated. */
+    /** Screen point -> world px at zoom z (float), unrotated.
+     * Under perspective (v1.10.74 round 9) the point first
+     * goes through the inverse homography, so a pinch/double-
+     * tap anchor stays under the finger instead of jumping. */
     private double[] screenToWorld(float sx, float sy, float z) {
         double heading = effectiveRotationDeg();
         double pivotX = getWidth() / 2.0;
         double pivotY = mode == MODE_DRIVING
                 ? getHeight() * CAR_Y_FRAC : getHeight() / 2.0;
-        double[] unrot = NativeMapMath.unrotatePoint(sx, sy,
-                pivotX, pivotY, heading);
+        double[] unrot = screenToUnrotated(sx, sy, heading);
         double camX = NativeMapMath.lonToWorldX(centerLon, z);
         double camY = NativeMapMath.latToWorldY(centerLat, z);
         return new double[] {
@@ -972,6 +1003,75 @@ public class NativeMapView extends View {
         manualRotDeg = 0;
         notifyRotationChanged();
         invalidate();
+    }
+
+    // ---- Perspective view (v1.10.74 round 9) ----
+
+    /** Perspective on/off (settings "دید پرسپکتیو"). */
+    public void setPerspectiveEnabled(boolean enabled) {
+        if (perspectiveEnabled == enabled) return;
+        perspectiveEnabled = enabled;
+        invalidate();
+    }
+
+    public boolean isPerspectiveEnabled() {
+        return perspectiveEnabled;
+    }
+
+    /** Perspective angle in degrees, clamped to [0, 60]. */
+    public void setPerspectiveAngle(float deg) {
+        float d = (float) NativeMapMath.clampPerspectiveAngle(deg);
+        if (perspectiveAngleDeg == d) return;
+        perspectiveAngleDeg = d;
+        invalidate();
+    }
+
+    public float getPerspectiveAngle() {
+        return perspectiveAngleDeg;
+    }
+
+    /** True only when the perspective actually applies: enabled,
+     * a non-zero angle, and DRIVING mode. Any other mode (and
+     * the trip detail) stays top-down, and turning the option
+     * off returns the driving map to its original state at
+     * once — the matrix is the identity at angle 0. */
+    public boolean isPerspectiveActive() {
+        return perspectiveEnabled && perspectiveAngleDeg > 0
+                && mode == MODE_DRIVING;
+    }
+
+    /** The perspective homography for this view's current size,
+     * or null when inactive. The same matrix is used for the
+     * canvas warp, the label/marker positions and the
+     * inverse-mapped tile range, so the three always agree. */
+    private double[] perspectiveMatrix() {
+        if (!isPerspectiveActive()) return null;
+        return NativeMapMath.perspectiveMatrix(getWidth(), getHeight(),
+                perspectiveAngleDeg);
+    }
+
+    /** Screen point -> unrotated content point (v1.10.74 round 9):
+     * under perspective the point first goes through the
+     * inverse homography, then the inverse rotation — the
+     * reverse of what onDraw does to draw it. Without
+     * perspective this is just the unrotate. Used by
+     * screenToWorld (zoom anchor) and panBy (drag delta). */
+    private double[] screenToUnrotated(float sx, float sy,
+            double heading) {
+        double x = sx;
+        double y = sy;
+        double[] persp = perspectiveMatrix();
+        if (persp != null) {
+            double[] inv = NativeMapMath.invertHomography(persp);
+            double[] m = NativeMapMath.applyHomography(inv, x, y);
+            x = m[0];
+            y = m[1];
+        }
+        return NativeMapMath.unrotatePoint(x, y,
+                getWidth() / 2.0,
+                mode == MODE_DRIVING
+                        ? getHeight() * CAR_Y_FRAC : getHeight() / 2.0,
+                heading);
     }
 
     /** Report the effective rotation to the listener when it
@@ -1187,18 +1287,39 @@ public class NativeMapView extends View {
         double pivotX = w / 2.0;
         double pivotY = mode == MODE_DRIVING ? h * CAR_Y_FRAC : h / 2.0;
         double heading = effectiveRotationDeg();
+        // (v1.10.74 round 9) Perspective (driving mode only):
+        // the tile layer is warped through one homography
+        // (content rect -> screen trapezoid, far edge narrower);
+        // labels and the marker are drawn in screen space
+        // afterwards at perspective-mapped positions, upright.
+        // The same matrix feeds the tile range, the canvas warp
+        // and the label/marker mapping, so the three agree.
+        double[] persp = perspectiveMatrix();
+        double[] perspInv = persp != null
+                ? NativeMapMath.invertHomography(persp) : null;
 
         // Visible tile range from the rotated viewport's bounding
         // box (JS: the 134%x166% #map.rot overscan; here the exact
-        // box, so no corner gaps and no wasted tiles).
+        // box, so no corner gaps and no wasted tiles). Under
+        // perspective the screen corners first go through the
+        // inverse homography — the visible content is wider at
+        // the far (top) edge — then the inverse rotation.
         double minWx = Double.MAX_VALUE;
         double minWy = Double.MAX_VALUE;
         double maxWx = -Double.MAX_VALUE;
         double maxWy = -Double.MAX_VALUE;
         double[][] corners = { { 0, 0 }, { w, 0 }, { w, h }, { 0, h } };
         for (double[] c : corners) {
+            double qx = c[0];
+            double qy = c[1];
+            if (perspInv != null) {
+                double[] m = NativeMapMath.applyHomography(perspInv,
+                        qx, qy);
+                qx = m[0];
+                qy = m[1];
+            }
             double[] unrot = NativeMapMath.unrotatePoint(
-                    c[0], c[1], pivotX, pivotY, heading);
+                    qx, qy, pivotX, pivotY, heading);
             double wx = camX + (unrot[0] - pivotX) / scale;
             double wy = camY + (unrot[1] - pivotY) / scale;
             if (wx < minWx) minWx = wx;
@@ -1220,6 +1341,18 @@ public class NativeMapView extends View {
         if (heading != 0) {
             canvas.rotate((float) -heading, (float) pivotX,
                     (float) pivotY);
+        }
+        // (v1.10.74 round 9) Perspective warp, applied after the
+        // rotation: the tiles, boundaries and route are drawn
+        // in the rotated frame and the homography bends them
+        // into the trapezoid (far edge narrower). The matrix
+        // comes from the same pure helper the label math uses.
+        if (persp != null) {
+            Matrix pm = new Matrix();
+            float[] vals = new float[9];
+            for (int i = 0; i < 9; i++) vals[i] = (float) persp[i];
+            pm.setValues(vals);
+            canvas.concat(pm);
         }
         // Tiles (with fallback — a missing tile draws its cached
         // parent, grandparent, or the same tile from another base
@@ -1253,12 +1386,12 @@ public class NativeMapView extends View {
         // Labels (vector base only, zoom 6+ — JS: refreshLabels).
         if (base == BASE_VECTOR && zoom >= 6) {
             drawLabels(canvas, tz, scale, camX, camY, pivotX, pivotY,
-                    heading, w, h, range);
+                    heading, w, h, range, persp);
         }
         // Live marker (dot in normal mode, dart in driving mode).
         if (liveHasFix && mode != MODE_DETAIL) {
             drawLiveMarker(canvas, tz, scale, camX, camY, pivotX, pivotY,
-                    heading);
+                    heading, persp);
         }
     }
 
@@ -1512,7 +1645,8 @@ public class NativeMapView extends View {
 
     private void drawLabels(Canvas canvas, int tz, float scale,
             double camX, double camY, double pivotX, double pivotY,
-            double heading, int w, int h, int[] range) {
+            double heading, int w, int h, int[] range,
+            double[] persp) {
         List<NativeMapLabels.Label> all =
                 new ArrayList<NativeMapLabels.Label>();
         for (int ty = range[2]; ty <= range[3]; ty++) {
@@ -1546,6 +1680,18 @@ public class NativeMapView extends View {
                     pivotX, pivotY, -heading);
             double sx = rot[0];
             double sy = rot[1];
+            // (v1.10.74 round 9) Perspective: the rotated-frame
+            // point goes through the homography to its final
+            // screen position; culling runs on the final point
+            // — the visible content is wider at the far edge,
+            // so a pre-warp cull would drop labels that are
+            // actually on screen.
+            if (persp != null) {
+                double[] m = NativeMapMath.applyHomography(persp,
+                        sx, sy);
+                sx = m[0];
+                sy = m[1];
+            }
             if (sx < -200 || sx > w + 200 || sy < -100 || sy > h + 100) {
                 continue;
             }
@@ -1565,8 +1711,15 @@ public class NativeMapView extends View {
             float fontPx = (float) fs * density;
             boolean bold = "place".equals(lb.cls);
             float tw = measureText(lb.name, fontPx, bold);
-            double localRot = NativeMapLabels.labelLocalRot(
-                    lb.isStreet(), lb.angle, heading);
+            // (v1.10.74 round 9) Screen-space rotation: point
+            // labels upright, street labels along their road on
+            // screen, never upside-down — the old code used the
+            // container-relative helper (the JS model), which
+            // in screen space turned every point label by
+            // +heading, i.e. upside-down at heading 180. Under
+            // perspective every label is upright.
+            double localRot = NativeMapLabels.screenLabelRot(
+                    lb.isStreet(), lb.angle, heading, persp != null);
             NativeMapLabels.Rect rect = new NativeMapLabels.Rect(sx, sy,
                     tw + 4 * density,
                     Math.ceil(fontPx * 1.25) + 4 * density, localRot);
@@ -1600,6 +1753,14 @@ public class NativeMapView extends View {
                             sp[1], pivotX, pivotY, -heading);
                     double sx = rot[0];
                     double sy = rot[1];
+                    // (v1.10.74 round 9) Perspective-mapped like
+                    // the other labels (still upright, rot 0).
+                    if (persp != null) {
+                        double[] m = NativeMapMath.applyHomography(
+                                persp, sx, sy);
+                        sx = m[0];
+                        sy = m[1];
+                    }
                     if (sx < -50 || sx > w + 50 || sy < -50
                             || sy > h + 50) {
                         continue;
@@ -1653,13 +1814,22 @@ public class NativeMapView extends View {
 
     private void drawLiveMarker(Canvas canvas, int tz, float scale,
             double camX, double camY, double pivotX, double pivotY,
-            double heading) {
+            double heading, double[] persp) {
         double[] sp = latLonToScreen(animLat, animLon, tz, camX, camY,
                 scale, pivotX, pivotY);
         double[] rot = NativeMapMath.rotatePoint(sp[0], sp[1],
                 pivotX, pivotY, -heading);
         float sx = (float) rot[0];
         float sy = (float) rot[1];
+        // (v1.10.74 round 9) The marker is drawn in screen space,
+        // so under perspective it goes through the homography too
+        // — it stays glued to the car's true position on the
+        // warped map instead of floating off it.
+        if (persp != null) {
+            double[] m = NativeMapMath.applyHomography(persp, sx, sy);
+            sx = (float) m[0];
+            sy = (float) m[1];
+        }
         if (mode == MODE_DRIVING) {
             // Car dart, 52 dp, pointing up (heading-up: the dart
             // always points up the screen).

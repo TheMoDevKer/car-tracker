@@ -87,6 +87,86 @@ public class NativeMapMathTest {
                 512, 512, 0.15, 14);
         near(tf[1], 35.7, 1e-9, "fitZoom centre lat");
         near(tf[2], 51.4, 1e-9, "fitZoom centre lon");
+        // (v1.10.74 round 9) Perspective homography: the content
+        // rect maps onto the trapezoid — top edge narrower,
+        // bottom edge unchanged, identity at 0 deg.
+        double w = 1024;
+        double h = 600;
+        double[] id = NativeMapMath.perspectiveMatrix(w, h, 0);
+        near(id[0], 1, 1e-12, "perspective 0deg is identity (h11)");
+        near(id[4], 1, 1e-12, "perspective 0deg is identity (h22)");
+        near(id[6], 0, 1e-12, "perspective 0deg is identity (h31)");
+        near(NativeMapMath.perspectiveTopFrac(0), 1, 1e-12,
+                "top frac 0deg = 1");
+        near(NativeMapMath.perspectiveTopFrac(45), Math.cos(Math.PI / 4),
+                1e-12, "top frac 45deg = cos45");
+        near(NativeMapMath.perspectiveTopFrac(60), 0.5, 1e-12,
+                "top frac 60deg = 0.5");
+        check(NativeMapMath.clampPerspectiveAngle(-5) == 0,
+                "perspective angle clamps low to 0");
+        check(NativeMapMath.clampPerspectiveAngle(75) == 60,
+                "perspective angle clamps high to 60");
+        check(NativeMapMath.clampPerspectiveAngle(45) == 45,
+                "perspective angle 45 passes through");
+        double[] m45 = NativeMapMath.perspectiveMatrix(w, h, 45);
+        double tw = w * Math.cos(Math.PI / 4);
+        double cx = w / 2.0;
+        // Corners land on the trapezoid.
+        double[] tl = NativeMapMath.applyHomography(m45, 0, 0);
+        near(tl[0], cx - tw / 2.0, 1e-6, "perspective 45 top-left x");
+        near(tl[1], 0, 1e-6, "perspective 45 top-left y");
+        double[] tr = NativeMapMath.applyHomography(m45, w, 0);
+        near(tr[0], cx + tw / 2.0, 1e-6, "perspective 45 top-right x");
+        near(tr[1], 0, 1e-6, "perspective 45 top-right y");
+        double[] bl = NativeMapMath.applyHomography(m45, 0, h);
+        near(bl[0], 0, 1e-6, "perspective 45 bottom-left x stays 0");
+        near(bl[1], h, 1e-6, "perspective 45 bottom-left y stays h");
+        double[] br = NativeMapMath.applyHomography(m45, w, h);
+        near(br[0], w, 1e-6, "perspective 45 bottom-right x stays w");
+        near(br[1], h, 1e-6, "perspective 45 bottom-right y stays h");
+        // The far (top) half is compressed vertically: the
+        // centre line of the content lands ABOVE the middle of
+        // the screen (the far half takes less screen height
+        // than the near half), and the mapping stays monotonic.
+        double[] mid = NativeMapMath.applyHomography(m45, cx, h / 2.0);
+        check(mid[1] > 0 && mid[1] < h / 2.0,
+                "perspective 45 centre pushes up (got " + mid[1] + ")");
+        double[] q1 = NativeMapMath.applyHomography(m45, cx, h / 4.0);
+        double[] q3 = NativeMapMath.applyHomography(m45, cx, 3 * h / 4.0);
+        check(q1[1] < mid[1] && mid[1] < q3[1],
+                "perspective 45 vertical order preserved");
+        // Forward then inverse is the identity (round-trip),
+        // at 45 and at 60 deg, including a top-corner point
+        // (the widest the inverse ever has to reach).
+        double[] inv45 = NativeMapMath.invertHomography(m45);
+        for (double[] pt : new double[][] {
+                { 0, 0 }, { w, 0 }, { 0, h }, { w, h },
+                { cx, h / 2.0 }, { 100, 50 } }) {
+            double[] f = NativeMapMath.applyHomography(m45, pt[0], pt[1]);
+            double[] b = NativeMapMath.applyHomography(inv45, f[0], f[1]);
+            near(b[0], pt[0], 1e-6, "perspective 45 round-trip x");
+            near(b[1], pt[1], 1e-6, "perspective 45 round-trip y");
+        }
+        double[] m60 = NativeMapMath.perspectiveMatrix(w, h, 60);
+        double[] inv60 = NativeMapMath.invertHomography(m60);
+        double[] f60 = NativeMapMath.applyHomography(m60, 0, 0);
+        double[] b60 = NativeMapMath.applyHomography(inv60, f60[0], f60[1]);
+        near(b60[0], 0, 1e-6, "perspective 60 round-trip top-left x");
+        near(b60[1], 0, 1e-6, "perspective 60 round-trip top-left y");
+        // The inverse of a screen top corner reaches OUTSIDE
+        // the content rect (the visible content is wider at
+        // the far edge) — that is why the tile range must use
+        // the inverse-mapped corners.
+        double[] topLeftScreen = { cx - tw / 2.0, 0 };
+        double[] topLeftContent = NativeMapMath.applyHomography(
+                inv45, topLeftScreen[0], topLeftScreen[1]);
+        near(topLeftContent[0], 0, 1e-6,
+                "inverse top-left screen corner maps to content x 0");
+        double[] screenCorner = NativeMapMath.applyHomography(
+                inv45, 0, 0);
+        check(screenCorner[0] < 0,
+                "screen top-left corner is outside content (got "
+                        + screenCorner[0] + ")");
         System.out.println("NativeMapMathTest: " + checks + " checks passed");
     }
 }

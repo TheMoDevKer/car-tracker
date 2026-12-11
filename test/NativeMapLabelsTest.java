@@ -140,6 +140,43 @@ public class NativeMapLabelsTest {
         check(NativeMapLabels.labelLocalRot(false, 170, 0) == 0,
                 "point label stays upright");
 
+        // (v1.10.74 round 9) screenLabelRot — the SCREEN-space
+        // rotation the view actually draws with. The old
+        // labelLocalRot is container-relative (the JS model);
+        // applied in screen space it turned every point label
+        // by +heading, i.e. upside-down at heading 180. A
+        // label drawn with screenLabelRot must be upright at
+        // EVERY heading, and a street label must sit along its
+        // road on screen, never upside-down.
+        // Point labels: 0 at every heading.
+        for (double h : new double[] { 0, 45, 90, 180, 270 }) {
+            check(NativeMapLabels.screenLabelRot(false, 0, h, false)
+                            == 0,
+                    "point label upright at heading " + h);
+        }
+        // Street labels: road angle minus heading, flipped
+        // into [-90, 90].
+        check(NativeMapLabels.screenLabelRot(true, 30, 0, false) == 30,
+                "street 30 at heading 0 stays 30");
+        check(NativeMapLabels.screenLabelRot(true, 30, 180, false) == 30,
+                "street 30 at heading 180 is 30, not 210 (upright)");
+        check(NativeMapLabels.screenLabelRot(true, 30, 90, false) == -60,
+                "street 30 at heading 90 is -60");
+        check(NativeMapLabels.screenLabelRot(true, 0, 45, false) == -45,
+                "street 0 at heading 45 is -45");
+        check(NativeMapLabels.screenLabelRot(true, 80, 0, false) == 80,
+                "street 80 at heading 0 stays 80");
+        check(NativeMapLabels.screenLabelRot(true, 80, 170, false) == -90,
+                "street 80 at heading 170 is -90");
+        check(NativeMapLabels.screenLabelRot(true, -80, 180, false)
+                        == -80,
+                "street -80 at heading 180 is -80, not upside-down");
+        // Perspective: every label upright, whatever the road.
+        check(NativeMapLabels.screenLabelRot(true, 30, 180, true) == 0,
+                "street label upright in perspective");
+        check(NativeMapLabels.screenLabelRot(false, 0, 180, true) == 0,
+                "point label upright in perspective");
+
         // Placer: same name within 400 px is too close; beyond
         // it is fine. Higher priority displaces lower; equal
         // priority blocks.

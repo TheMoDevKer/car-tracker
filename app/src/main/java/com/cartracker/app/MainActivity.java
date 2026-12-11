@@ -221,6 +221,44 @@ public class MainActivity extends Activity {
                 .edit().putInt(KEY_TRIP_INFO_TRANSPARENCY, pct).apply();
     }
 
+    /** (v1.10.74 round 9) Perspective view ("دید پرسپکتیو"):
+     * when enabled, the DRIVING-mode map tilts like a
+     * navigation app; the angle (0-60 deg, default 45) is
+     * adjustable in settings. Off (or any other mode) is the
+     * original top-down map. */
+    private static final String KEY_MAP_PERSPECTIVE_ENABLED =
+            "map_perspective_enabled";
+    private static final String KEY_MAP_PERSPECTIVE_ANGLE =
+            "map_perspective_angle_deg";
+    public static final boolean DEFAULT_MAP_PERSPECTIVE_ENABLED = false;
+    public static final int DEFAULT_MAP_PERSPECTIVE_ANGLE_DEG = 45;
+
+    public static boolean getMapPerspectiveEnabled(Context ctx) {
+        return ctx.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MAP_PERSPECTIVE_ENABLED,
+                        DEFAULT_MAP_PERSPECTIVE_ENABLED);
+    }
+
+    public static void setMapPerspectiveEnabled(Context ctx,
+            boolean enabled) {
+        ctx.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_MAP_PERSPECTIVE_ENABLED, enabled)
+                .apply();
+    }
+
+    public static int getMapPerspectiveAngleDeg(Context ctx) {
+        int a = ctx.getSharedPreferences(SETTINGS_PREFS,
+                Context.MODE_PRIVATE).getInt(KEY_MAP_PERSPECTIVE_ANGLE,
+                        DEFAULT_MAP_PERSPECTIVE_ANGLE_DEG);
+        return (int) NativeMapMath.clampPerspectiveAngle(a);
+    }
+
+    public static void setMapPerspectiveAngleDeg(Context ctx, int deg) {
+        int a = (int) NativeMapMath.clampPerspectiveAngle(deg);
+        ctx.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_MAP_PERSPECTIVE_ANGLE, a).apply();
+    }
+
     /** (v1.10.40) Light-dance style under the driving speed:
      * one of LightDance.STYLE_*, 0 = off. An out-of-range
      * stored value falls back to the default rainbow. */
@@ -1436,6 +1474,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Push the stored perspective choice into the live map view
+     * (v1.10.74 round 9). The view itself gates it to driving
+     * mode, so calling this from the settings listeners is
+     * enough — the map tilts when the driving tab opens (or at
+     * once, if it is already open). */
+    private void applyPerspective() {
+        if (liveMapContainer == null) return;
+        NativeMapView v = liveMapContainer.getMapView();
+        if (v == null) return;
+        v.setPerspectiveEnabled(getMapPerspectiveEnabled(this));
+        v.setPerspectiveAngle(getMapPerspectiveAngleDeg(this));
+    }
+
     /** Live map tab: the native map container is created on
      * first open and costs nothing while another tab is
      * showing (its GPS poll stops — see setActive). */
@@ -1515,6 +1566,9 @@ public class MainActivity extends Activity {
         liveMapContainer.getMapView().setOfflineInfo(
                 liveBridge.hasOfflineMap(),
                 liveBridge.getOfflineMaxZoom());
+        // (v1.10.74 round 9) The stored perspective choice
+        // (settings "دید پرسپکتیو") applies to the driving map.
+        applyPerspective();
     }
 
     /** System Back: close the open panel menu first (v1.10.74
@@ -1753,6 +1807,73 @@ public class MainActivity extends Activity {
                     public void onStopTrackingTouch(SeekBar bar) {
                     }
                 });
+
+        // (v1.10.74 round 9) Perspective view: the checkbox
+        // tilts the driving-mode map like a navigation app; the
+        // slider sets the tilt angle, 0-60 degrees in 5-degree
+        // steps (SeekBar 0-12 x 5), default 45. The slider is
+        // disabled while the option is off. Applies at once —
+        // the map view re-reads the choice when the driving
+        // tab opens.
+        final CheckBox perspectiveCheck =
+                (CheckBox) findViewById(R.id.perspectiveCheck);
+        final SeekBar perspectiveAngleBar =
+                (SeekBar) findViewById(R.id.perspectiveAngleBar);
+        final TextView perspectiveAngleValue =
+                (TextView) findViewById(R.id.perspectiveAngleValue);
+        if (perspectiveCheck != null && perspectiveAngleBar != null
+                && perspectiveAngleValue != null) {
+            perspectiveCheck.setChecked(
+                    getMapPerspectiveEnabled(MainActivity.this));
+            perspectiveAngleBar.setMax(12);
+            final Runnable refreshPerspectiveAngle = new Runnable() {
+                @Override
+                public void run() {
+                    int deg = getMapPerspectiveAngleDeg(
+                            MainActivity.this);
+                    perspectiveAngleBar.setProgress(deg / 5);
+                    perspectiveAngleValue.setText(
+                            Coords.fa(String.valueOf(deg)) + "°");
+                    perspectiveAngleBar.setEnabled(
+                            perspectiveCheck.isChecked());
+                }
+            };
+            refreshPerspectiveAngle.run();
+            perspectiveCheck.setOnCheckedChangeListener(
+                    new CompoundButton.OnCheckedChangeListener() {
+                        @Override
+                        public void onCheckedChanged(CompoundButton b,
+                                                     boolean checked) {
+                            setMapPerspectiveEnabled(MainActivity.this,
+                                    checked);
+                            refreshPerspectiveAngle.run();
+                            applyPerspective();
+                        }
+                    });
+            perspectiveAngleBar.setOnSeekBarChangeListener(
+                    new SeekBar.OnSeekBarChangeListener() {
+                        @Override
+                        public void onProgressChanged(SeekBar bar,
+                                                      int progress,
+                                                      boolean fromUser) {
+                            if (!fromUser) return;
+                            int deg = progress * 5;
+                            setMapPerspectiveAngleDeg(MainActivity.this,
+                                    deg);
+                            perspectiveAngleValue.setText(
+                                    Coords.fa(String.valueOf(deg)) + "°");
+                            applyPerspective();
+                        }
+
+                        @Override
+                        public void onStartTrackingTouch(SeekBar bar) {
+                        }
+
+                        @Override
+                        public void onStopTrackingTouch(SeekBar bar) {
+                        }
+                    });
+        }
 
         // (v1.10.41) Light dance under the driving speed: the
         // row opens a dedicated selection page with animated
