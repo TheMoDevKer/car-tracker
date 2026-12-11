@@ -1402,6 +1402,21 @@ grep -q "peakMagnitude" \
 grep -q "visualizerAudible()" \
     app/src/main/java/com/cartracker/app/LocalPlayer.java \
     || { echo "FAIL: local dance audibility gate missing"; exit 1; }
+# (v1.10.74 round 18) The list must follow the playing
+# song: a track missing from the shown list is never
+# terminally skipped (it retries on the next tick), and
+# while more pages exist the list asks for the next one
+# so the playing row actually arrives.
+grep -q "decideMissing" \
+    app/src/main/java/com/cartracker/app/MusicQueueScroll.java \
+    || { echo "FAIL: missing-track scroll decision missing"; exit 1; }
+grep -q "decideMissing(hasMore)" \
+    app/src/main/java/com/cartracker/app/MusicQueueNativeList.java \
+    || { echo "FAIL: list must retry a missing playing row"; exit 1; }
+if grep -q "Filtered out of the current view, or not in" \
+    app/src/main/java/com/cartracker/app/MusicQueueNativeList.java; then
+    echo "FAIL: missing playing row must not be terminally skipped"; exit 1;
+fi
 grep -q "audible = lp.visualizerAudible();" \
     app/src/main/java/com/cartracker/app/PlayerRouter.java \
     || { echo "FAIL: local dance must use the real audibility gate"; exit 1; }

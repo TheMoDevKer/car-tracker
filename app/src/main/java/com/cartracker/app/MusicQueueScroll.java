@@ -11,15 +11,19 @@ package com.cartracker.app;
  * vertical CENTER of the visible area. Three rules keep
  * it from fighting the user or doing useless work:
  *
- * 1. No track playing, or the playing song is not in the
- *    CURRENT (filtered) list — do nothing, and never
- *    touch the search.
+ * 1. No track playing — do nothing. A playing row that
+ * is NOT in the current (filtered) list is never
+ * terminal (v1.10.74 round 18): the row may arrive
+ * with the next page or refresh, so the controller
+ * retries on the next tick — and asks for the next
+ * page while more exist — instead of marking the
+ * track done and never scrolling to it.
  * 2. The playing row is already fully visible — do
- *    nothing.
+ * nothing.
  * 3. The user is actively dragging/flinging the list, or
- *    dragged it within the last few seconds — skip this
- *    change (a transient skip: the next tick retries
- *    once they stop).
+ * dragged it within the last few seconds — skip this
+ * change (a transient skip: the next tick retries
+ * once they stop).
  *
  * The controller (MusicQueueNativeList) executes the
  * decision: an instant centered jump on the very first
@@ -81,6 +85,35 @@ public final class MusicQueueScroll {
             return Decision.SKIP_RETRY;
         }
         return Decision.SCROLL;
+    }
+
+    /** What to do when the playing row is NOT in the
+     * shown list (v1.10.74 round 18). */
+    public enum Missing {
+        /** Ask for the next page, then retry on the next
+         * tick (phone source: the row may sit beyond the
+         * loaded pages). */
+        REQUEST_MORE,
+        /** Just retry on the next tick (no more pages:
+         * filtered out, or the row arrives with the next
+         * refresh). */
+        RETRY
+    }
+
+    /** (v1.10.74 round 18) A missing playing row is never
+     * terminal: the old controller marked the track done
+     * here, so a song beyond the loaded pages (phone
+     * source: 50 per page, more load only when the user
+     * scrolls to the bottom) or filtered out of the
+     * current view never scrolled, even after its row
+     * arrived. Both cases retry on the next tick without
+     * consuming firstShowPending; when more pages exist,
+     * the controller also asks for the next one, so the
+     * playing row actually arrives. Never touches the
+     * search. */
+    public static Missing decideMissing(boolean hasMore) {
+        return hasMore ? Missing.REQUEST_MORE
+                : Missing.RETRY;
     }
 
     /** Center offset for an instant jump: the distance

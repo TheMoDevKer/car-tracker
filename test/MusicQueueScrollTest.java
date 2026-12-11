@@ -99,6 +99,19 @@ public class MusicQueueScrollTest {
         check(!MusicQueueScroll.useSmoothScroll(200, -1),
                 "nothing laid out is instant");
 
+        // (v1.10.74 round 18) A missing playing row is
+        // never terminal: with more pages it asks for the
+        // next one, otherwise it just retries — the row
+        // may arrive with the next page or refresh, and
+        // the scroll must fire then instead of the track
+        // being marked done and never scrolled to.
+        check(MusicQueueScroll.decideMissing(true)
+                        == MusicQueueScroll.Missing.REQUEST_MORE,
+                "missing row with more pages requests more");
+        check(MusicQueueScroll.decideMissing(false)
+                        == MusicQueueScroll.Missing.RETRY,
+                "missing row without more pages retries");
+
         System.out.println("MusicQueueScrollTest: "
                 + checks + " checks passed");
     }

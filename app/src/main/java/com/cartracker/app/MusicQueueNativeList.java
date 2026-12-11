@@ -137,11 +137,14 @@ public class MusicQueueNativeList {
 
     /** (v1.10.60) Scroll-to-playing state. The activeId
      * the list last scrolled to (or terminally skipped:
-     * nothing playing, filtered out, already visible);
-     * -2 = none yet — the next show always scrolls.
-     * firstShowPending makes the next scroll instant
-     * (the list just appeared); it is consumed by any
-     * terminal decision and kept while deferring. */
+     * nothing playing, or already visible); -2 = none
+     * yet — the next show always scrolls. (Round 18) a
+     * track missing from the shown list is NOT terminal
+     * any more — it retries on the next tick, so it is
+     * never marked here. firstShowPending makes the next
+     * scroll instant (the list just appeared); it is
+     * consumed by any terminal decision and kept while
+     * deferring. */
     private long lastScrolledActiveId = -2;
     private boolean firstShowPending = false;
     /** True while the RecyclerView scroll state is
@@ -412,11 +415,14 @@ public class MusicQueueNativeList {
      * handled — an identical tick returns at once, so
      * the v1.10.59 no-change rule is untouched). The
      * decision itself is the pure MusicQueueScroll
-     * .decide(): nothing playing / filtered out / already
-     * fully visible is terminal (marked, never retried
-     * for this track); the user scrolling — or having
-     * dragged within 3 s — is transient (not marked, the
-     * next tick retries once they stop). Not laid out yet,
+     * .decide(): nothing playing / already fully visible
+     * is terminal (marked, never retried for this track);
+     * the user scrolling — or having dragged within 3 s
+     * — is transient (not marked, the next tick retries
+     * once they stop). (Round 18) a track missing from
+     * the shown list is transient too, never terminal:
+     * its row may arrive with the next page or refresh,
+     * and the scroll must fire then. Not laid out yet,
      * or no data yet, also retries on the next tick.
      * firstShowPending makes the scroll instant; a track
      * change smooth-scrolls, unless the jump is far
@@ -433,16 +439,32 @@ public class MusicQueueNativeList {
         }
         int pos = adapter.shownPositionOf(activeId);
         if (pos < 0) {
-            if (adapter.getItemCount() == 0) {
-                // No data yet (first load / source switch):
-                // do not mark — the next tick retries.
-                return;
+            // (v1.10.74 round 18) NEVER terminal any more:
+            // the old code marked the track done here, so
+            // a song beyond the loaded pages (phone source:
+            // 50 per page, more load only when the user
+            // scrolls to the bottom) or filtered out of the
+            // current view never scrolled, even after its
+            // row arrived. Do not mark and do not consume
+            // firstShowPending — the next tick retries.
+            // While more pages exist, ask for the next one
+            // (throttled, same 3 s as the scroll-near-
+            // bottom loader), so the playing row actually
+            // arrives instead of waiting for the user to
+            // scroll for it. Never touch the search.
+            if (MusicQueueScroll.decideMissing(hasMore)
+                    == MusicQueueScroll.Missing.REQUEST_MORE
+                    && adapter.getItemCount() > 0) {
+                long now = System.currentTimeMillis();
+                if (now - lastRequestMoreMs
+                        >= LOAD_MORE_DEBOUNCE_MS) {
+                    lastRequestMoreMs = now;
+                    try {
+                        PlayerRouter.requestMoreQueue(appCtx);
+                    } catch (Exception ignored) {
+                    }
+                }
             }
-            // Filtered out of the current view, or not in
-            // the loaded pages: terminal for this track,
-            // and never touch the search.
-            lastScrolledActiveId = activeId;
-            firstShowPending = false;
             return;
         }
         if (layoutManager.getChildCount() == 0) {
