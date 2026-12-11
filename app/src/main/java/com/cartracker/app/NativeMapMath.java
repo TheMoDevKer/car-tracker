@@ -270,16 +270,20 @@ public final class NativeMapMath {
         return new double[] { 0, pending };
     }
 
-    // ---- Perspective view (v1.10.74 round 9) ----
+    // ---- Perspective view (v1.10.74 round 9/10) ----
     // A settings option ("دید پرسپکتیو") tilts the driving-mode
     // map like a navigation app: the far (top) edge of the view
     // is narrower than the near (bottom) edge, so the road ahead
     // looks farther away. Implemented as one homography
-    // (content rect -> screen trapezoid) applied to the tile
-    // layer only; labels and the live marker are drawn in
-    // screen space afterwards, at perspective-mapped positions
-    // and upright (see NativeMapLabels.screenLabelRot), so the
-    // perspective never skews or flips a name.
+    // (content rect -> screen trapezoid) applied in SCREEN
+    // space — the view concatenates it BEFORE the heading
+    // rotation (Canvas.concat pre-multiplies), so the narrow
+    // edge is always the top of the screen, i.e. the heading
+    // direction in driving mode. The labels are drawn inside
+    // the same warped layer (see NativeMapLabels.mapFrameRot),
+    // so the glyphs themselves take the map's angle; the live
+    // marker stays in screen space at its perspective-mapped
+    // position, pointing up.
 
     /** Perspective angle range (deg): 0 = top-down. */
     public static final double PERSPECTIVE_MIN_DEG = 0;

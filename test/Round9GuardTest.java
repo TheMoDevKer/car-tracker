@@ -16,8 +16,9 @@ import java.nio.file.Files;
  *    (0-60 deg in 5-deg steps, default 45) that tilts the
  *    DRIVING-mode map through one homography (pure, tested in
  *    NativeMapMathTest). Off (or any other mode) is the
- *    original top-down map; labels stay upright under the
- *    perspective (screenLabelRot with perspectiveOn).
+ *    original top-down map; (round 10 changed the label rule:
+ *    labels are drawn inside the warped layer and take the
+ *    map's angle — see Round10GuardTest.)
  *
  * Run from the project root, like the other JVM tests.
  */
@@ -67,8 +68,11 @@ public class Round9GuardTest {
                 "view no longer calls labelLocalRot (was the upside-down bug)");
         check(labels.contains("public static double screenLabelRot"),
                 "screenLabelRot exists in NativeMapLabels");
-        check(labels.contains("if (perspectiveOn) return 0;"),
-                "screenLabelRot draws every label upright in perspective");
+        // (v1.10.74 round 10 supersedes the round-9 upright rule:
+        // labels are drawn inside the warped layer and take the
+        // map's angle — see Round10GuardTest.)
+        check(labels.contains("public static double mapFrameRot"),
+                "mapFrameRot converts the screen angle to the map frame");
 
         // 2. Perspective: one homography, driving mode only.
         check(math.contains("perspectiveMatrix"),

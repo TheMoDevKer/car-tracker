@@ -34,10 +34,12 @@ import java.util.List;
  * map.setView + full-screen rotation rewrite at 60 fps on the
  * shared WebView UI thread. Heading-up rotation is a single
  * canvas.rotate(-heading) around the car (mirroring JS
- * applyHeading); labels are drawn afterwards in screen space,
- * counter-rotated so they stay upright / along their road, and the
- * tile set is computed from the rotated viewport's bounding box
- * (no fixed 134%x166% overscan, no corner gaps).
+ * applyHeading); labels are drawn inside the rotated/warped
+ * layer at their map-frame point with the map-frame rotation
+ * (upright / along their road on screen, warped like the map
+ * under perspective), and the tile set is computed from the
+ * rotated viewport's bounding box (no fixed 134%x166%
+ * overscan, no corner gaps).
  *
  * Behaviour ported from livemap.html / map.html:
  * - base maps: offline vector (PMTiles), OSM, ESRI street,
@@ -172,15 +174,15 @@ public class NativeMapView extends View {
      * changes >= 0.5 deg, not every animation step. */
     private float lastReportedRotation = Float.NaN;
     private boolean lastReportedManual = false;
-    /** Perspective view (v1.10.74 round 9 — settings option
+    /** Perspective view (v1.10.74 round 9/10 — settings option
      * "دید پرسپکتیو"): when enabled, the DRIVING-mode map is
      * drawn through a homography that narrows the far (top)
      * edge, like a navigation app. The angle is adjustable
      * (0-60 deg, default 45); off (or any other mode) is the
-     * original top-down map. Labels and the live marker are
-     * drawn in screen space afterwards, at
-     * perspective-mapped positions and upright, so the warp
-     * never skews or flips a name. */
+     * original top-down map. The labels are drawn inside the
+     * same warped layer, so their glyphs take the map's angle;
+     * the live marker is drawn in screen space afterwards, at
+     * its perspective-mapped position, pointing up. */
     private boolean perspectiveEnabled = false;
     private float perspectiveAngleDeg =
             (float) NativeMapMath.PERSPECTIVE_DEFAULT_DEG;
@@ -1287,13 +1289,14 @@ public class NativeMapView extends View {
         double pivotX = w / 2.0;
         double pivotY = mode == MODE_DRIVING ? h * CAR_Y_FRAC : h / 2.0;
         double heading = effectiveRotationDeg();
-        // (v1.10.74 round 9) Perspective (driving mode only):
-        // the tile layer is warped through one homography
-        // (content rect -> screen trapezoid, far edge narrower);
-        // labels and the marker are drawn in screen space
-        // afterwards at perspective-mapped positions, upright.
-        // The same matrix feeds the tile range, the canvas warp
-        // and the label/marker mapping, so the three agree.
+        // (v1.10.74 round 9/10) Perspective (driving mode only):
+        // the tile layer AND the labels are warped through one
+        // homography in SCREEN space (content rect -> screen
+        // trapezoid, far/narrow edge at the top of the screen);
+        // the live marker is drawn in screen space afterwards
+        // at its perspective-mapped position. The same matrix
+        // feeds the tile range, the canvas warp and the
+        // label/marker mapping, so the three agree.
         double[] persp = perspectiveMatrix();
         double[] perspInv = persp != null
                 ? NativeMapMath.invertHomography(persp) : null;
@@ -1338,21 +1341,27 @@ public class NativeMapView extends View {
 
         canvas.drawColor(NativeMapTiles.MAP_BG);
         canvas.save();
-        if (heading != 0) {
-            canvas.rotate((float) -heading, (float) pivotX,
-                    (float) pivotY);
-        }
-        // (v1.10.74 round 9) Perspective warp, applied after the
-        // rotation: the tiles, boundaries and route are drawn
-        // in the rotated frame and the homography bends them
-        // into the trapezoid (far edge narrower). The matrix
-        // comes from the same pure helper the label math uses.
+        // (v1.10.74 round 10) Perspective warp, concatenated
+        // BEFORE the rotation: Canvas.concat pre-multiplies,
+        // so a concat AFTER rotate would bend the tiles in the
+        // MAP frame (its "top" is map-north) — for an eastbound
+        // car the narrow edge landed on the LEFT of the screen
+        // instead of the top. Concatenating first makes the
+        // homography act in SCREEN space (CTM = P * R): the
+        // narrow edge is always the top of the screen, i.e. the
+        // heading direction in driving mode. This is the same
+        // order the label/marker math and the tile range
+        // already use (rotate, then homography).
         if (persp != null) {
             Matrix pm = new Matrix();
             float[] vals = new float[9];
             for (int i = 0; i < 9; i++) vals[i] = (float) persp[i];
             pm.setValues(vals);
             canvas.concat(pm);
+        }
+        if (heading != 0) {
+            canvas.rotate((float) -heading, (float) pivotX,
+                    (float) pivotY);
         }
         // Tiles (with fallback — a missing tile draws its cached
         // parent, grandparent, or the same tile from another base
@@ -1381,13 +1390,19 @@ public class NativeMapView extends View {
         if (mode == MODE_DETAIL) {
             drawRoute(canvas, tz, camX, camY, scale, pivotX, pivotY);
         }
-        canvas.restore();
-
         // Labels (vector base only, zoom 6+ — JS: refreshLabels).
+        // (v1.10.74 round 10) Drawn INSIDE the rotated/warped
+        // layer, so the glyphs themselves take the perspective
+        // like the map: drawLabels still places them in screen
+        // space (culling/collision) but draws each one at its
+        // unrotated map-frame point with the map-frame rotation,
+        // and the canvas carries it onto the warped map.
         if (base == BASE_VECTOR && zoom >= 6) {
             drawLabels(canvas, tz, scale, camX, camY, pivotX, pivotY,
                     heading, w, h, range, persp);
         }
+        canvas.restore();
+
         // Live marker (dot in normal mode, dart in driving mode).
         if (liveHasFix && mode != MODE_DETAIL) {
             drawLiveMarker(canvas, tz, scale, camX, camY, pivotX, pivotY,
@@ -1631,15 +1646,27 @@ public class NativeMapView extends View {
         final float fontPx;
         final double rot;
         final float textW;
+        // (v1.10.74 round 10) Unrotated map-frame anchor +
+        // map-frame rotation: the glyphs are drawn inside the
+        // warped layer at (spx, spy) rotated by mapRot, so the
+        // canvas carries them onto the map with its angle.
+        // (sx, sy, rot) stay for the screen-space placement.
+        final double spx;
+        final double spy;
+        final double mapRot;
 
         DrawnLabel(NativeMapLabels.Label label, double sx, double sy,
-                float fontPx, double rot, float textW) {
+                float fontPx, double rot, float textW,
+                double spx, double spy, double mapRot) {
             this.label = label;
             this.sx = sx;
             this.sy = sy;
             this.fontPx = fontPx;
             this.rot = rot;
             this.textW = textW;
+            this.spx = spx;
+            this.spy = spy;
+            this.mapRot = mapRot;
         }
     }
 
@@ -1711,15 +1738,20 @@ public class NativeMapView extends View {
             float fontPx = (float) fs * density;
             boolean bold = "place".equals(lb.cls);
             float tw = measureText(lb.name, fontPx, bold);
-            // (v1.10.74 round 9) Screen-space rotation: point
+            // (v1.10.74 round 9/10) Screen-space rotation: point
             // labels upright, street labels along their road on
             // screen, never upside-down — the old code used the
             // container-relative helper (the JS model), which
             // in screen space turned every point label by
-            // +heading, i.e. upside-down at heading 180. Under
-            // perspective every label is upright.
+            // +heading, i.e. upside-down at heading 180. The
+            // glyphs are drawn inside the warped layer, so the
+            // map-frame rotation is screenRot + heading: the
+            // canvas rotation cancels the heading part and the
+            // perspective shears the text like the map itself.
             double localRot = NativeMapLabels.screenLabelRot(
-                    lb.isStreet(), lb.angle, heading, persp != null);
+                    lb.isStreet(), lb.angle, heading);
+            double mapRot = NativeMapLabels.mapFrameRot(
+                    localRot, heading);
             NativeMapLabels.Rect rect = new NativeMapLabels.Rect(sx, sy,
                     tw + 4 * density,
                     Math.ceil(fontPx * 1.25) + 4 * density, localRot);
@@ -1731,7 +1763,7 @@ public class NativeMapView extends View {
                 drawn.remove(d.id);
             }
             DrawnLabel dl = new DrawnLabel(lb, sx, sy, fontPx,
-                    localRot, tw);
+                    localRot, tw, sp[0], sp[1], mapRot);
             drawn.add(dl);
             placer.add(lb.name, sx, sy, rect, lb.pri, dl);
         }
@@ -1753,8 +1785,11 @@ public class NativeMapView extends View {
                             sp[1], pivotX, pivotY, -heading);
                     double sx = rot[0];
                     double sy = rot[1];
-                    // (v1.10.74 round 9) Perspective-mapped like
-                    // the other labels (still upright, rot 0).
+                    // (v1.10.74 round 9/10) Perspective-mapped
+                    // like the other labels; drawn inside the
+                    // warped layer with map-frame rotation
+                    // heading (screen-upright), like a point
+                    // label.
                     if (persp != null) {
                         double[] m = NativeMapMath.applyHomography(
                                 persp, sx, sy);
@@ -1773,7 +1808,8 @@ public class NativeMapView extends View {
                                     province ? 0 : 2, 0,
                                     province ? "province" : "county",
                                     0, tz),
-                            sx, sy, fontPx, 0, tw));
+                            sx, sy, fontPx, 0, tw, sp[0], sp[1],
+                            NativeMapLabels.mapFrameRot(0, heading)));
                 }
             }
         }
@@ -1804,8 +1840,15 @@ public class NativeMapView extends View {
         labelHaloPaint.setTextSize(dl.fontPx);
         labelHaloPaint.setFakeBoldText(bold);
         canvas.save();
-        canvas.translate((float) dl.sx, (float) dl.sy);
-        if (dl.rot != 0) canvas.rotate((float) dl.rot);
+        // (v1.10.74 round 10) The label is drawn inside the
+        // warped layer: translate to the unrotated map-frame
+        // anchor and rotate by the map-frame angle; the canvas
+        // rotation + perspective then carries the glyphs onto
+        // the map with its angle (upright on screen when
+        // perspective is off, warped like the road under
+        // perspective).
+        canvas.translate((float) dl.spx, (float) dl.spy);
+        if (dl.mapRot != 0) canvas.rotate((float) dl.mapRot);
         float baseline = dl.fontPx * 0.35f;
         canvas.drawText(dl.label.name, 0, baseline, labelHaloPaint);
         canvas.drawText(dl.label.name, 0, baseline, labelFillPaint);

@@ -140,42 +140,73 @@ public class NativeMapLabelsTest {
         check(NativeMapLabels.labelLocalRot(false, 170, 0) == 0,
                 "point label stays upright");
 
-        // (v1.10.74 round 9) screenLabelRot — the SCREEN-space
+        // (v1.10.74 round 9/10) screenLabelRot — the SCREEN-space
         // rotation the view actually draws with. The old
         // labelLocalRot is container-relative (the JS model);
         // applied in screen space it turned every point label
         // by +heading, i.e. upside-down at heading 180. A
         // label drawn with screenLabelRot must be upright at
         // EVERY heading, and a street label must sit along its
-        // road on screen, never upside-down.
+        // road on screen, never upside-down. (Round 10: the
+        // perspective rule changed — labels are drawn inside
+        // the warped layer, so they take the map's angle from
+        // the canvas; this helper no longer forces them
+        // upright under perspective.)
         // Point labels: 0 at every heading.
         for (double h : new double[] { 0, 45, 90, 180, 270 }) {
-            check(NativeMapLabels.screenLabelRot(false, 0, h, false)
+            check(NativeMapLabels.screenLabelRot(false, 0, h)
                             == 0,
                     "point label upright at heading " + h);
         }
         // Street labels: road angle minus heading, flipped
         // into [-90, 90].
-        check(NativeMapLabels.screenLabelRot(true, 30, 0, false) == 30,
+        check(NativeMapLabels.screenLabelRot(true, 30, 0) == 30,
                 "street 30 at heading 0 stays 30");
-        check(NativeMapLabels.screenLabelRot(true, 30, 180, false) == 30,
+        check(NativeMapLabels.screenLabelRot(true, 30, 180) == 30,
                 "street 30 at heading 180 is 30, not 210 (upright)");
-        check(NativeMapLabels.screenLabelRot(true, 30, 90, false) == -60,
+        check(NativeMapLabels.screenLabelRot(true, 30, 90) == -60,
                 "street 30 at heading 90 is -60");
-        check(NativeMapLabels.screenLabelRot(true, 0, 45, false) == -45,
+        check(NativeMapLabels.screenLabelRot(true, 0, 45) == -45,
                 "street 0 at heading 45 is -45");
-        check(NativeMapLabels.screenLabelRot(true, 80, 0, false) == 80,
+        check(NativeMapLabels.screenLabelRot(true, 80, 0) == 80,
                 "street 80 at heading 0 stays 80");
-        check(NativeMapLabels.screenLabelRot(true, 80, 170, false) == -90,
+        check(NativeMapLabels.screenLabelRot(true, 80, 170) == -90,
                 "street 80 at heading 170 is -90");
-        check(NativeMapLabels.screenLabelRot(true, -80, 180, false)
+        check(NativeMapLabels.screenLabelRot(true, -80, 180)
                         == -80,
                 "street -80 at heading 180 is -80, not upside-down");
-        // Perspective: every label upright, whatever the road.
-        check(NativeMapLabels.screenLabelRot(true, 30, 180, true) == 0,
-                "street label upright in perspective");
-        check(NativeMapLabels.screenLabelRot(false, 0, 180, true) == 0,
-                "point label upright in perspective");
+
+        // (v1.10.74 round 10) mapFrameRot — the rotation the
+        // glyphs are drawn with in the map frame, so that after
+        // the canvas rotates the map by -heading they land at
+        // the screen angle above. Point labels: screen 0, so
+        // the map-frame rotation is the heading itself.
+        check(NativeMapLabels.mapFrameRot(0, 0) == 0,
+                "mapFrameRot upright at heading 0 is 0");
+        check(NativeMapLabels.mapFrameRot(0, 90) == 90,
+                "mapFrameRot upright at heading 90 is 90");
+        check(NativeMapLabels.mapFrameRot(0, 180) == -180,
+                "mapFrameRot upright at heading 180 is -180");
+        check(NativeMapLabels.mapFrameRot(0, -90) == -90,
+                "mapFrameRot upright at heading -90 is -90");
+        // Street labels: screen angle + heading.
+        check(NativeMapLabels.mapFrameRot(-60, 90) == 30,
+                "mapFrameRot street -60 at heading 90 is 30");
+        check(NativeMapLabels.mapFrameRot(30, 180) == -150,
+                "mapFrameRot street 30 at heading 180 is -150");
+        check(NativeMapLabels.mapFrameRot(80, 170) == -110,
+                "mapFrameRot street 80 at heading 170 is -110");
+        // Round-trip: mapFrameRot then minus heading is the
+        // screen angle again.
+        for (double h : new double[] { 0, 45, 90, 180, 270 }) {
+            for (double s : new double[] { -90, -45, 0, 30, 90 }) {
+                double m = NativeMapLabels.mapFrameRot(s, h);
+                double back = ((m - h + 540.0) % 360.0) - 180.0;
+                check(back == s,
+                        "mapFrameRot round-trips screen " + s
+                                + " at heading " + h);
+            }
+        }
 
         // Placer: same name within 400 px is too close; beyond
         // it is fine. Higher priority displaces lower; equal

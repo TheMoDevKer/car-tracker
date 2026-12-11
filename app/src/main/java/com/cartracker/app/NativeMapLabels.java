@@ -427,19 +427,34 @@ public final class NativeMapLabels {
      *   never upside-down — it sits along its road and reads
      *   left-to-right (or right-to-left for Persian) at any
      *   rotation, automatic heading or manual twist.
-     * In perspective mode the road direction varies across the
-     * screen, so pass perspectiveOn = true: every label is
-     * drawn upright (0) — the only rotation that stays readable
-     * under the perspective warp.
+     * (v1.10.74 round 10) The perspective rule changed: labels
+     * are no longer forced upright under perspective — they are
+     * drawn INSIDE the warped layer, so the perspective shear
+     * itself gives them the map's angle. This helper therefore
+     * returns the same screen angle with or without
+     * perspective; the warp comes from the canvas, and
+     * {@link #mapFrameRot} converts this angle to the rotation
+     * the glyphs are drawn with in the map frame.
      */
     public static double screenLabelRot(boolean isStreet, double ang,
-            double heading, boolean perspectiveOn) {
-        if (perspectiveOn) return 0;
+            double heading) {
         if (!isStreet) return 0;
         double screenAng = ((ang - heading + 540.0) % 360.0) - 180.0;
         if (screenAng > 90) screenAng -= 180;
         else if (screenAng < -90) screenAng += 180;
         return screenAng;
+    }
+
+    /**
+     * Map-frame rotation for a label drawn INSIDE the warped
+     * layer (v1.10.74 round 10): the canvas rotates the map by
+     * -heading, so a glyph that must end up at screenRot on
+     * screen is drawn rotated by screenRot + heading in the
+     * map frame; the perspective warp then shears it like the
+     * map itself. Normalised to [-180, 180).
+     */
+    public static double mapFrameRot(double screenRot, double heading) {
+        return ((screenRot + heading + 540.0) % 360.0) - 180.0;
     }
 
     /**
