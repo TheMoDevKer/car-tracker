@@ -52,12 +52,15 @@ public final class MapChromeLayout {
      * in driving mode, below the phone chip in normal mode. */
     public static final int NORTH_BTN_DP = 44;
     /** (v1.10.74 round 7) the tab arrow is an icon button
-     * too: 44x44 dp, top-right in the driving tab only, in
-     * the top row to the LEFT of the north indicator. Below
-     * the north indicator it would collide with the
-     * centre-vertical panel handle in landscape (the handle
-     * spans ~140..260 dp on a 400 dp head unit; the row below
-     * north is 127..171 dp). */
+     * too: 44x44 dp, in the driving tab only. (Round 8) it
+     * sits ABOVE the north indicator — same right column,
+     * one gap above — except on a narrow map, where the
+     * centred island covers that column and the arrow stays
+     * in its round-7 slot, left of north in the top row
+     * (see tabArrowAboveNorth). Below the north indicator
+     * it would collide with the centre-vertical panel handle
+     * in landscape (the handle spans ~140..260 dp on a
+     * 400 dp head unit; the row below north is 127..171 dp). */
     public static final int TAB_ARROW_DP = 44;
     /** Phone chip height (15 sp text + padding). */
     public static final int BTN_H_DP = 38;
@@ -181,18 +184,36 @@ public final class MapChromeLayout {
             Rect north = new Rect(mapWdp - EDGE_DP - NORTH_BTN_DP,
                     topRow, mapWdp - EDGE_DP,
                     topRow + NORTH_BTN_DP);
-            // (v1.10.74 round 7) tab arrow, top-right in the
-            // top row to the LEFT of the north indicator: a
-            // small left-pointing arrow (tap goes to the music
-            // tab). Same row as north, one gap apart — the row
-            // below north would hit the centre-vertical panel
+            // (v1.10.74 round 8) tab arrow, ABOVE the north
+            // indicator: the same right column, one gap above
+            // north's top edge — a small left-pointing arrow
+            // (tap goes to the music tab). The user asked for
+            // it above north. The space above north is only
+            // free when the centred island does not reach the
+            // right column (see tabArrowAboveNorth): on a
+            // narrow portrait screen the island covers the
+            // column and the arrow would sit under it (the
+            // island floats above the map container), so there
+            // the arrow stays in its round-7 slot, left of
+            // north in the top row — visible and tappable in
+            // every orientation. The row below north is still
+            // out: it would hit the centre-vertical panel
             // handle in landscape.
-            Rect tabArrow = new Rect(
-                    mapWdp - EDGE_DP - NORTH_BTN_DP - ROW_GAP_DP
-                            - TAB_ARROW_DP,
-                    topRow,
-                    mapWdp - EDGE_DP - NORTH_BTN_DP - ROW_GAP_DP,
-                    topRow + TAB_ARROW_DP);
+            Rect tabArrow;
+            if (tabArrowAboveNorth(mapWdp)) {
+                tabArrow = new Rect(
+                        mapWdp - EDGE_DP - TAB_ARROW_DP,
+                        topRow - ROW_GAP_DP - TAB_ARROW_DP,
+                        mapWdp - EDGE_DP,
+                        topRow - ROW_GAP_DP);
+            } else {
+                tabArrow = new Rect(
+                        mapWdp - EDGE_DP - NORTH_BTN_DP - ROW_GAP_DP
+                                - TAB_ARROW_DP,
+                        topRow,
+                        mapWdp - EDGE_DP - NORTH_BTN_DP - ROW_GAP_DP,
+                        topRow + TAB_ARROW_DP);
+            }
             // (v1.10.74 fix 4) clamp the buttons into the box:
             // for an absurdly short container the stack would
             // otherwise run off the top (myLoc top -2, layers
@@ -229,6 +250,36 @@ public final class MapChromeLayout {
                 null, clampRect(layers, mapWdp, mapHdp), panel,
                 clampRect(chip, mapWdp, mapHdp),
                 clampRect(north, mapWdp, mapHdp), null);
+    }
+
+    /** (v1.10.74 round 8) True when the tab arrow fits ABOVE
+     * the north indicator without sliding under the centred
+     * island: the island's right edge must clear the arrow
+     * column (the map's right edge minus the margin and the
+     * arrow's width). The island is at most 419 dp wide
+     * (ticker 340 + padding 12 + EQ bars 23 + cover 44) and
+     * at most the map width minus its 8 dp side margins, and
+     * it is centred on the map — so its right edge is
+     * (mapWdp + islandWdp) / 2. That clears at mapWdp >= 526
+     * (integer division: at 526 the island's right edge is
+     * exactly the arrow column's left edge, 472):
+     * the head unit (682 dp) and phone landscape (986 dp)
+     * put the arrow above north; phone portrait (444 dp)
+     * does not, so the arrow falls back to the round-7 slot
+     * left of north there. (The driving layout's 75%-wide map
+     * in MapChromeLayoutTest is the menu-open width; the
+     * arrow hides while the menu is open, so the real arrow
+     * geometry is the full-width map — the rule is the same
+     * either way, and the test covers both branches.) */
+    public static boolean tabArrowAboveNorth(int mapWdp) {
+        int islandWdp = Math.min(
+                IslandLayout.ISLAND_TICKER_DEFAULT_DP
+                        + IslandLayout.ISLAND_PADDING_DP
+                        + IslandLayout.ISLAND_EQ_BARS_DP
+                        + IslandLayout.ISLAND_COVER_DP,
+                mapWdp - 2 * IslandLayout.ISLAND_EDGE_MARGIN_DP);
+        int islandRight = (mapWdp + islandWdp) / 2;
+        return islandRight <= mapWdp - EDGE_DP - TAB_ARROW_DP;
     }
 
     /** Max height (dp) the layers menu may take without leaving

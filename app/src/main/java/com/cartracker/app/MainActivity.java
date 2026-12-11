@@ -197,6 +197,30 @@ public class MainActivity extends Activity {
                 .edit().putInt(KEY_ISLAND_TRANSPARENCY, pct).apply();
     }
 
+    /** (v1.10.74 round 8) Trip info bar transparency in
+     * percent, 0 (opaque) to 100 (invisible). Only the bar's
+     * background fades — the text and the back button stay
+     * fully opaque. Default 30% (alpha 178, 70% opaque). */
+    private static final String KEY_TRIP_INFO_TRANSPARENCY =
+            "trip_info_transparency_pct";
+    public static final int DEFAULT_TRIP_INFO_TRANSPARENCY_PCT = 30;
+
+    public static int getTripInfoTransparencyPct(Context ctx) {
+        int p = ctx.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_TRIP_INFO_TRANSPARENCY,
+                        DEFAULT_TRIP_INFO_TRANSPARENCY_PCT);
+        if (p < 0) p = 0;
+        if (p > 100) p = 100;
+        return p;
+    }
+
+    public static void setTripInfoTransparencyPct(Context ctx, int pct) {
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        ctx.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_TRIP_INFO_TRANSPARENCY, pct).apply();
+    }
+
     /** (v1.10.40) Light-dance style under the driving speed:
      * one of LightDance.STYLE_*, 0 = off. An out-of-range
      * stored value falls back to the default rainbow. */
@@ -336,6 +360,22 @@ public class MainActivity extends Activity {
      * so a cancelled slide's end action cannot hide the tab
      * of a newer switch. */
     private int tabSwitchGen = 0;
+    /** (v1.10.74 round 8) A music-page hide deferred until
+     * the tab slide ends: leaving the music tab hid the page
+     * (and stopped the drive panel) at once, while showTab
+     * keeps the outgoing tab VISIBLE until the 280 ms slide
+     * ends — so the tab slid out empty and the near-white
+     * root background showed through for the whole slide
+     * (the reported music→settings white flash; the reverse
+     * and driving→music were fine because the incoming tab's
+     * show() runs at once). onMusicTabActive(false) sets
+     * this instead of hiding; flushPendingMusicHide() runs
+     * it from finishTabSwitch (slide end, or a new switch
+     * finalising the old one), from the no-slide path in
+     * animateTabSwitch, and from showTab when there is no
+     * animation — and clears it without hiding when the user
+     * came back to the music tab meanwhile. */
+    private boolean musicHidePending = false;
     /** Mini-player (v1.10.0): Hyper Island pill + bottom seekbar,
      * floating over every tab. */
     private View miniIsland;
@@ -505,6 +545,11 @@ public class MainActivity extends Activity {
     private NativeMapView detailMapView;
     private TextView detailHeader;
     private TextView detailMapStatus;
+    /** (v1.10.74 round 8) The trip info bar overlaying the
+     * detail map (back button + header, top of
+     * detailMapHolder) — its background alpha is the
+     * trip-info transparency setting. */
+    private View detailInfoBar;
     private SpeedChartView detailChart;
     private long detailTripId = -1;
     private List<TrackMath.Point> detailCleanPoints;
@@ -925,6 +970,7 @@ public class MainActivity extends Activity {
         tripDetailContainer = findViewById(R.id.tripDetailContainer);
         detailHeader = (TextView) findViewById(R.id.detailHeader);
         detailMapStatus = (TextView) findViewById(R.id.detailMapStatus);
+        detailInfoBar = findViewById(R.id.detailInfoBar);
         detailChart = (SpeedChartView) findViewById(R.id.detailSpeedChart);
         // (v1.10.74 round 7) The tab bar is GONE: there are no
         // tab buttons to bind. Tabs are reached by swiping
@@ -1136,6 +1182,7 @@ public class MainActivity extends Activity {
         // nudge was not what the user meant. A same-tab
         // re-select does not animate.
         if (animating) animateTabSwitch(tab, oldTab, outStartX);
+        else flushPendingMusicHide();
     }
 
     /** Switch to the adjacent tab (v1.10.74 round 7 — the tab
@@ -1197,6 +1244,10 @@ public class MainActivity extends Activity {
             out.setVisibility(View.GONE);
             out.setTranslationX(0f);
             tabSwitchOutView = null;
+            // (v1.10.74 round 8) No slide runs here, so the
+            // outgoing tab is hidden at once — a deferred
+            // music-page hide can run at once too.
+            flushPendingMusicHide();
             return;
         }
         final int gen = ++tabSwitchGen;
@@ -1232,6 +1283,12 @@ public class MainActivity extends Activity {
      * showing (a rapid switch back re-shows the sliding-out
      * tab). */
     private void finishTabSwitch() {
+        // (v1.10.74 round 8) The slide is over (or a new
+        // switch finalises it): the outgoing tab is off-screen
+        // now, so a deferred music-page hide can run. This
+        // runs before the early return, so it also flushes
+        // when there is no outgoing view.
+        flushPendingMusicHide();
         if (tabSwitchOutView == null) return;
         View v = tabSwitchOutView;
         tabSwitchOutView = null;
@@ -1654,6 +1711,49 @@ public class MainActivity extends Activity {
                     }
                 });
 
+        // (v1.10.74 round 8) Trip info bar transparency,
+        // default 30% — the same pattern as the island
+        // slider above: the slider shows transparency
+        // percent, only the bar's background fades, applied
+        // live with no restart (the bar is on the trip
+        // review map; the text and back button stay opaque).
+        final TextView tripInfoTransparencyValue =
+                (TextView) findViewById(R.id.tripInfoTransparencyValue);
+        final SeekBar tripInfoTransparencyBar =
+                (SeekBar) findViewById(R.id.tripInfoTransparencyBar);
+        // SeekBar = transparency percent, 0 (opaque) to 100.
+        tripInfoTransparencyBar.setMax(100);
+        final Runnable refreshTripInfoTransparency = new Runnable() {
+            @Override
+            public void run() {
+                int pct = getTripInfoTransparencyPct(MainActivity.this);
+                tripInfoTransparencyBar.setProgress(pct);
+                tripInfoTransparencyValue.setText(
+                        Coords.fa(String.valueOf(pct)) + "٪");
+            }
+        };
+        refreshTripInfoTransparency.run();
+        tripInfoTransparencyBar.setOnSeekBarChangeListener(
+                new SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(SeekBar bar, int pct,
+                                                  boolean fromUser) {
+                        if (!fromUser) return;
+                        setTripInfoTransparencyPct(MainActivity.this, pct);
+                        tripInfoTransparencyValue.setText(
+                                Coords.fa(String.valueOf(pct)) + "٪");
+                        applyTripInfoAlpha();
+                    }
+
+                    @Override
+                    public void onStartTrackingTouch(SeekBar bar) {
+                    }
+
+                    @Override
+                    public void onStopTrackingTouch(SeekBar bar) {
+                    }
+                });
+
         // (v1.10.41) Light dance under the driving speed: the
         // row opens a dedicated selection page with animated
         // previews (LightDanceActivity) instead of the old
@@ -1851,6 +1951,7 @@ public class MainActivity extends Activity {
         fillDetailHeader(points);
         detailChart.setPoints(detailCleanPoints);
         applyChartAlpha();
+        applyTripInfoAlpha();
         if (tripsListContainer != null) tripsListContainer.setVisibility(View.GONE);
         if (tripDetailContainer != null) tripDetailContainer.setVisibility(View.VISIBLE);
         setupDetailMap();
@@ -1939,8 +2040,12 @@ public class MainActivity extends Activity {
             head += "\nاز خیابان " + streetOrDash(trip.startStreet)
                     + " به خیابان " + streetOrDash(trip.endStreet);
         }
+        // (v1.10.74 round 8) Three lines, not four: the date +
+        // times share the last line with the distance + max
+        // speed, so the bar overlaying the map stays small.
+        // All four facts are still there, nothing dropped.
         detailHeader.setText(head + "\n" + date + "  •  " + times
-                + "\nمسافت: " + dist + " کیلومتر"
+                + "  •  مسافت: " + dist + " کیلومتر"
                 + "  •  حداکثر سرعت: " + maxStr + " کیلومتر بر ساعت در ساعت " + maxTime);
     }
 
@@ -2597,7 +2702,20 @@ public class MainActivity extends Activity {
                     android.view.Gravity.NO_GRAVITY);
             stopDrivePanel();
         } else {
-            stopDrivePanel();
+            // (v1.10.74 round 8) Leaving the MUSIC tab: the
+            // panel still lives in the music tab and must stay
+            // visible until the slide ends — the deferred hide
+            // in onMusicTabActive flushes it (see
+            // musicHidePending). Stopping it here would empty
+            // the tab's right 25% mid-slide, the same white
+            // flash as the music page. Only stop it when it is
+            // not in the music tab (the drive tab's menu
+            // container) — there it is already stopped, and
+            // nothing slides over it.
+            if (drivePanelView == null
+                    || drivePanelView.getParent() != musicTab) {
+                stopDrivePanel();
+            }
         }
     }
 
@@ -2611,6 +2729,10 @@ public class MainActivity extends Activity {
      * from showTab. */
     private void onMusicTabActive(boolean active) {
         if (active) {
+            // (v1.10.74 round 8) Coming back cancels a pending
+            // hide left by the switch away — the page must
+            // stay visible.
+            musicHidePending = false;
             int panelW = currentWindowWidthPx() * 25 / 100;
             movePanelTo((ViewGroup) musicTab, panelW,
                     android.view.Gravity.RIGHT);
@@ -2619,11 +2741,32 @@ public class MainActivity extends Activity {
             }
             startDrivePanel();
         } else {
-            if (nativeMusicPageView != null) {
-                nativeMusicPageView.hide();
-            }
-            stopDrivePanel();
+            // (v1.10.74 round 8) Do NOT hide the page (and
+            // the panel) at once: showTab keeps the outgoing
+            // tab VISIBLE until the 280 ms slide ends, so
+            // hiding now empties the tab and the near-white
+            // root background shows through for the whole
+            // slide. Defer the hide until the slide ends —
+            // see flushPendingMusicHide().
+            musicHidePending = true;
         }
+    }
+
+    /** (v1.10.74 round 8) Run a deferred music-page hide
+     * (see musicHidePending): hide the page and stop the
+     * drive panel — but only when the music tab is not
+     * current any more. When the user switched back to the
+     * music tab before the slide ended, the flag is just
+     * cleared and the page stays visible. Safe to call from
+     * anywhere; a no-op when nothing is pending. */
+    private void flushPendingMusicHide() {
+        if (!musicHidePending) return;
+        musicHidePending = false;
+        if (currentTab == TAB_MUSIC) return;
+        if (nativeMusicPageView != null) {
+            nativeMusicPageView.hide();
+        }
+        stopDrivePanel();
     }
 
     /** Move the (single) drive panel between its two parents:
@@ -3000,6 +3143,23 @@ public class MainActivity extends Activity {
         bg.mutate().setAlpha(alpha);
     }
 
+    /** (v1.10.74 round 8) Apply the stored trip info bar
+     * transparency (live, no restart): only the bar's
+     * background drawable fades — the header text and the
+     * back button stay fully opaque, because their alpha
+     * is never touched. Same pattern as the island: the
+     * slider shows transparency percent, the background
+     * alpha is 255 * (100 - pct) / 100, so the 30% default
+     * is alpha 178 (70% opaque). */
+    private void applyTripInfoAlpha() {
+        if (detailInfoBar == null) return;
+        Drawable bg = detailInfoBar.getBackground();
+        if (bg == null) return;
+        int alpha = IslandLayout.backgroundAlphaForTransparencyPct(
+                getTripInfoTransparencyPct(this));
+        bg.mutate().setAlpha(alpha);
+    }
+
     /** (v1.10.41) The «رقص نور» row in Settings shows the
      * current style name; refreshed on return from the
      * selection page (onResume) and after wiring, so the
@@ -3173,6 +3333,64 @@ public class MainActivity extends Activity {
             stopEqAnimation();
             return;
         }
+        // (v1.10.7) the equaliser dances only while a track
+        // is actually playing. (v1.10.36) the metadata flag
+        // alone is unreliable for phone playback — an app
+        // without a usable MediaSession reports not-playing
+        // while PCM is audibly streaming — so live audio
+        // activity counts too. (v1.10.37) a third signal, the
+        // system music-active state: the head unit's own
+        // player may expose no MediaSession at all (its title
+        // still shows via the notification fallback while
+        // "playing" reads false), and phone playback also
+        // drives the head unit's AudioTrack. (v1.10.39) none
+        // of those three may keep the bars dancing on the
+        // phone path any more: they can all stay stale-true
+        // after the sound stops, so the phone dance needs
+        // recently audible PCM actually written to the
+        // AudioTrack (AudioLevel), and the painter self-stops
+        // the moment audibility lapses. (v1.10.48) Local
+        // playback: when the in-app device player owns the
+        // source its own playing flag alone decides, so a
+        // notification sound (music-active only) cannot make
+        // the bars dance while it is paused; the factory
+        // player keeps the old session-or-music-active gate
+        // because it may expose no MediaSession at all.
+        // The play/pause icon and the seekbar stay
+        // metadata-driven.
+        // (v1.10.74 round 8) The dance decision is computed
+        // HERE, before the visibility below, because the
+        // island's show/hide gates on it: the island hides
+        // when nothing is actually playing (see
+        // IslandCallPolicy.islandShouldShow). The phone path
+        // keeps the 400 ms audibility window, so a brief
+        // gap between tracks does not flicker it.
+        miniEqSource = st.source;
+        boolean dance = "carlink".equals(st.source)
+                ? IslandCallPolicy.eqShouldDancePhone(st.audible)
+                : IslandCallPolicy.eqShouldDanceLocal(
+                        PlayerRouter.localPlayerOwns(this),
+                        LocalPlayer.get(this).isPlaying(),
+                        MusicListenerService.isPlaying(),
+                        st.musicActive);
+        // (v1.10.74 round 8) Hide the island when nothing is
+        // actually playing, on the music tab, and while a
+        // recorded trip is being reviewed (a call still
+        // forces it visible). The mini seek bar hides with
+        // it; the expanded state collapses and the EQ
+        // painter stops. The title/artist tickers keep
+        // running while hidden, so a pause/resume with the
+        // same track keeps scrolling (they only restart on
+        // a text change — cancelling them here would freeze
+        // the title until the next track).
+        if (!IslandCallPolicy.islandShouldShow(dance, st.callActive,
+                currentTab == TAB_MUSIC, detailTripId >= 0)) {
+            miniIsland.setVisibility(View.GONE);
+            setMiniSeekBarShown(false);
+            collapseMiniExpanded();
+            stopEqAnimation();
+            return;
+        }
         miniIsland.setVisibility(View.VISIBLE);
         setMiniSeekBarShown(true);
         // (v1.10.8) incoming call: the island shows the caller
@@ -3259,39 +3477,9 @@ public class MainActivity extends Activity {
         if (miniDurText != null) {
             miniDurText.setText(formatMiniTime(miniDuration));
         }
-        // (v1.10.7) the equaliser dances only while a track
-        // is actually playing. (v1.10.36) the metadata flag
-        // alone is unreliable for phone playback — an app
-        // without a usable MediaSession reports not-playing
-        // while PCM is audibly streaming — so live audio
-        // activity counts too. (v1.10.37) a third signal, the
-        // system music-active state: the head unit's own
-        // player may expose no MediaSession at all (its title
-        // still shows via the notification fallback while
-        // "playing" reads false), and phone playback also
-        // drives the head unit's AudioTrack. (v1.10.39) none
-        // of those three may keep the bars dancing on the
-        // phone path any more: they can all stay stale-true
-        // after the sound stops, so the phone dance needs
-        // recently audible PCM actually written to the
-        // AudioTrack (AudioLevel), and the painter self-stops
-        // the moment audibility lapses. (v1.10.48) Local
-        // playback: when the in-app device player owns the
-        // source its own playing flag alone decides, so a
-        // notification sound (music-active only) cannot make
-        // the bars dance while it is paused; the factory
-        // player keeps the old session-or-music-active gate
-        // because it may expose no MediaSession at all.
-        // The play/pause icon and the seekbar stay
-        // metadata-driven.
-        miniEqSource = st.source;
-        boolean dance = "carlink".equals(st.source)
-                ? IslandCallPolicy.eqShouldDancePhone(st.audible)
-                : IslandCallPolicy.eqShouldDanceLocal(
-                        PlayerRouter.localPlayerOwns(this),
-                        LocalPlayer.get(this).isPlaying(),
-                        MusicListenerService.isPlaying(),
-                        st.musicActive);
+        // (v1.10.74 round 8) dance was computed above (the
+        // island's visibility gates on it); here it only
+        // drives the log + the EQ painter.
         logEqDecision(st, dance);
         updateEqAnimation(dance);
         // (v1.10.7) read-only bar for a session that does not

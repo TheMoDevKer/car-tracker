@@ -172,6 +172,32 @@ public class IslandCallPolicyTest {
         check(hb == expectB,
                 "big height matches scale, got " + hb);
 
+        // (v1.10.74 round 8) Island visibility gates
+        // (islandShouldShow): hidden when nothing is actually
+        // playing, on the music tab, and while a recorded trip
+        // is being reviewed — a call still forces it visible.
+        check(IslandCallPolicy.islandShouldShow(
+                        true, false, false, false),
+                "playing + driving tab -> show");
+        check(!IslandCallPolicy.islandShouldShow(
+                        false, false, false, false),
+                "not playing -> hide");
+        check(!IslandCallPolicy.islandShouldShow(
+                        true, false, true, false),
+                "playing + music tab -> hide");
+        check(!IslandCallPolicy.islandShouldShow(
+                        true, false, false, true),
+                "playing + trip review -> hide");
+        check(IslandCallPolicy.islandShouldShow(
+                        false, true, false, false),
+                "call + not playing -> show (call forces it)");
+        check(IslandCallPolicy.islandShouldShow(
+                        true, true, true, true),
+                "call + music tab + trip review -> show");
+        check(!IslandCallPolicy.islandShouldShow(
+                        false, false, true, true),
+                "not playing + music tab + trip review -> hide");
+
         System.out.println("IslandCallPolicyTest: " + checks
                 + " checks passed");
     }

@@ -57,6 +57,44 @@ public final class IslandCallPolicy {
         return forcedVisible && !nowActive;
     }
 
+    /** (v1.10.74 round 8) The island's visibility gates, on
+     * top of the miniPlayerVisible / has-track gates in
+     * MainActivity.updateMiniPlayer (those run first and
+     * return early, so they are not repeated here):
+     * - a call forces the island visible, even on the music
+     *   tab and even when nothing is playing (v1.10.36: a
+     *   call arriving on the music page showed nothing at
+     *   all — the call-start path already forces
+     *   miniPlayerVisible, and this keeps the gate from
+     *   hiding it again);
+     * - when nothing is actually playing the island hides
+     *   (the user asked for it to disappear): "playing" is
+     *   the EQ dance decision (eqShouldDancePhone /
+     *   eqShouldDanceLocal), not the metadata flag — the
+     *   flag reads false while the factory player is
+     *   audibly playing, and stays stale-true after the
+     *   sound stops on the phone path;
+     * - on the music tab the island hides even while music
+     *   plays (the tab has its own player UI);
+     * - while a recorded trip is being reviewed the island
+     *   hides (the detail takes over the screen).
+     * The mini seek bar hides with the island (it is part
+     * of the same mini-player unit); the title/artist
+     * tickers are NOT cancelled on this hide, so a
+     * pause/resume with the same track keeps scrolling
+     * instead of freezing (the tickers only restart on a
+     * text change). */
+    public static boolean islandShouldShow(boolean playing,
+                                           boolean callActive,
+                                           boolean onMusicTab,
+                                           boolean tripDetailOpen) {
+        if (callActive) return true;
+        if (!playing) return false;
+        if (onMusicTab) return false;
+        if (tripDetailOpen) return false;
+        return true;
+    }
+
     /** (v1.10.39) Phone source: the EQ dances ONLY while
      * audible PCM was written to the AudioTrack recently
      * (AudioLevel.isAudible). The metadata "playing" flag,

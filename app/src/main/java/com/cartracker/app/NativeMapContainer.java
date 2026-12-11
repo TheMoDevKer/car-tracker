@@ -137,12 +137,16 @@ public class NativeMapContainer extends FrameLayout {
     private GradientDrawable northBgNormal;
     private GradientDrawable northBgManual;
     /** (v1.10.74 round 7) Tab arrow: a small left-pointing
-     * arrow on the driving tab's map, top-right beside the
-     * north indicator (the tab bar is gone and the map makes
-     * tab switching hard). Tap goes to the music tab. Hidden
-     * while the info-panel menu is open (panelMenuOpen) and
-     * shown again when it closes — the panel sits on the
-     * map's right side, where the arrow lives. */
+     * arrow on the driving tab's map (the tab bar is gone and
+     * the map makes tab switching hard). Tap goes to the
+     * music tab. (Round 8) it sits ABOVE the north indicator
+     * — same right column, one gap above — except on a narrow
+     * portrait screen, where the centred island covers that
+     * column and the arrow stays left of north in the top row
+     * (see MapChromeLayout.tabArrowAboveNorth). Hidden while
+     * the info-panel menu is open (panelMenuOpen) and shown
+     * again when it closes — the panel sits on the map's
+     * right side, where the arrow lives. */
     private ImageButton tabArrowBtn;
     /** Whether the slide-in info-panel menu is open (owned by
      * MainActivity, reported through setPanelMenuOpen): the
