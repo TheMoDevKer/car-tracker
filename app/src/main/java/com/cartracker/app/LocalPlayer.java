@@ -2360,14 +2360,17 @@ public final class LocalPlayer {
                             if (audibleNow) {
                                 lastAudibleMs = now;
                             }
-                            // (v1.10.53) Kick on the RAW low
-                            // bands: a sharp rise in bands
-                            // 0..2 stamps the beat; a hi-hat
-                            // leaves them flat and never
-                            // fires. (Round 17) the raw FFT
-                            // peak is the audibility gate now,
-                            // not the mapped mean.
-                            vizKick.feed(KickDetector.lowLevel(sp),
+                            // (v1.10.53, weighted v1.10.74
+                            // round 19) Kick on the weighted
+                            // low bands (band 1 0.6, band 0
+                            // 0.4 — the kick fundamental's
+                            // home): a sharp rise stamps the
+                            // beat; a hi-hat leaves them flat
+                            // and never fires. The raw FFT
+                            // peak is the audibility gate now
+                            // (round 17).
+                            vizKick.feed(
+                                    KickDetector.lowLevelWeighted(sp),
                                     audibleNow, now);
                             // (v1.10.53) Per-band
                             // normalisation for publication:

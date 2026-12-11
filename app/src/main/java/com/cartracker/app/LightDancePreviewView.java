@@ -39,12 +39,12 @@ public class LightDancePreviewView extends View {
     private float[] levels = new float[0];
     private float timeSec;
     private float alphaFactor = 1f;
-    /** Per-bar smoothed levels (v1.10.42): each bar lags
-     * the music by its own time constant
-     * (LightDance.barTauMs), so neighbouring bars move
-     * independently — one can still fall while the next
-     * already rises. lastT is the timeSec of the previous
-     * setLevels; -1 means snap to the new levels. */
+    /** Per-bar smoothed levels (v1.10.74 round 19): one
+     * shared attack/release for every bar
+     * (LightDance.smoothBar), so the preview rises as one
+     * wavefront like the main view. lastT is the timeSec
+     * of the previous setLevels; -1 means snap to the new
+     * levels. */
     private float[] smoothed;
     private float lastT = -1f;
 
@@ -75,10 +75,10 @@ public class LightDancePreviewView extends View {
 
     /** Per-bar levels (0..1) from LightDance.barLevels, and
      * the clock in seconds for the time-flowing hues. The
-     * levels are smoothed per bar (LightDance.barTauMs,
-     * bass bars fast — v1.10.53) before painting, so
-     * neighbouring bars move independently; the first frame
-     * (or a length change) snaps straight to the new levels. */
+     * levels are smoothed with the shared attack/release
+     * (LightDance.smoothBar) before painting, like the
+     * main view; the first frame (or a length change)
+     * snaps straight to the new levels. */
     public void setLevels(float[] levels, float timeSec) {
         float[] in = levels == null ? new float[0] : levels;
         if (smoothed == null || smoothed.length != in.length
@@ -87,9 +87,8 @@ public class LightDancePreviewView extends View {
         } else {
             float dtMs = (timeSec - lastT) * 1000f;
             for (int i = 0; i < in.length; i++) {
-                smoothed[i] = LightDance.smoothToward(smoothed[i],
-                        in[i], dtMs,
-                        LightDance.barTauMs(i, in.length));
+                smoothed[i] = LightDance.smoothBar(smoothed[i],
+                        in[i], dtMs);
             }
         }
         lastT = timeSec;

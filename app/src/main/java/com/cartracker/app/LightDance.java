@@ -100,59 +100,77 @@ public final class LightDance {
         return new float[]{pitch - gap, gap};
     }
 
-    /** Deterministic per-bar release time constant in ms
-     * (v1.10.42, retuned v1.10.48): 25..90 ms from a hash
-     * of the bar index. The old 70..240 ms stretched a
-     * 50 ms beat to ~300 ms through the triple smoothing
-     * (AudioLevel + this tau + the floor), so the bars
-     * "stretched" instead of jumping. Neighbouring bars
-     * still lag the music by different amounts, so one bar
-     * can still be falling while its neighbour already
-     * rises on the next beat — the bars move independently
-     * while still following the real bands. Same formula
-     * in the page's JS mirror (ldTau).
+    /** (v1.10.74 round 19) ONE shared smoothing for every
+     * bar — the per-bar hash taus are gone. The old
+     * 25..90 ms hash (8 ms on the bass bars) made each
+     * bar rise on its own time constant: the bass
+     * snapped while the mids and treble slid, so the
+     * strip had no coherent wavefront and read as smear
+     * / wander — the single biggest cause of the
+     * "unnatural" feel (GapGPT / Claude Opus 5.5
+     * consultation, 2026-12-11). Attack 24 ms (a
+     * transient reaches ~63% in one 16 ms frame),
+     * release 60 ms (falls to ~10% in ~140 ms): fast
+     * enough to punch, slow enough not to flicker. The
+     * same taus drive the main view and the previews.
      *
-     * (v1.10.53) Bass bars punch fast: a bar over bands
-     * 0..2 (~60-162 Hz, the kick drum's home) uses
-     * LOW_TAU_MS (8 ms) instead of the hash, so a kick
-     * lands in one frame while the mids/highs keep their
-     * 25..90 ms feel. barTauMs(bar) is the 16-bar strip;
-     * barTauMs(bar, bars) maps any strip's bar to its
-     * band first (the 24-bar laser's bars 0..3 sit over
-     * bands 0..2). The page mirrors this in JS (ldTau)
-     * and the preview view calls the 2-arg form with its
-     * own bar count. */
-    public static final float LOW_TAU_MS = 8f;
+     * (Correction to that consultation, verified against
+     * the code: its "analyzer attack 0.85/0.98 is slow"
+     * claim inverted this codebase's convention — the
+     * analyzer's 0.85/0.98 is the weight on the
+     * DIFFERENCE, i.e. tau ~12/6 ms, already faster
+     * than the 50 ms it recommended — so the analyzer
+     * smoothing is untouched; only the view taus and
+     * the beat/normaliser chain below changed.) */
+    public static final float VIEW_ATTACK_TAU_MS = 24f;
+    public static final float VIEW_RELEASE_TAU_MS = 60f;
 
-    public static float barTauMs(int bar) {
-        return barTauMs(bar, SPECTRUM_BANDS);
+    /** Smooth one bar toward its target with the shared
+     * taus: attack when rising, release when falling.
+     * Pure, so both painters share it. */
+    public static float smoothBar(float current, float target,
+                                  float dtMs) {
+        return smoothToward(current, target, dtMs,
+                target > current ? VIEW_ATTACK_TAU_MS
+                        : VIEW_RELEASE_TAU_MS);
     }
 
-    public static float barTauMs(int bar, int bars) {
+    /** (v1.10.74 round 19) Beat envelope: the punch is a
+     * separate additive state per bar now, NOT a boost
+     * baked into the level before normalisation. The old
+     * kick boost (+0.45/+0.25 on the bass, +0.12/+0.06
+     * on every other bar, scaled by the current level)
+     * lifted the whole strip as one block and decayed
+     * through the per-bar hash taus, so hits were
+     * inconsistent and the block pulsed. Now the kick
+     * fires a FIXED additive impulse on the kick bands
+     * only — +0.22 on bands 0-1, +0.10 on bands 2-3,
+     * nothing above — which decays with its own fast
+     * tau (70 ms) and is added to the normalised target
+     * before the view smoothing, so the punch reaches
+     * the display in one smoothing stage. */
+    public static final float BEAT_GAIN_KICK = 0.22f;
+    public static final float BEAT_GAIN_MID = 0.10f;
+    public static final float BEAT_ENV_TAU_MS = 70f;
+
+    /** Fixed beat-envelope gain for one bar (0..1
+     * addition): kick bands punch, the rest get nothing
+     * — each bar follows its own band. */
+    public static float beatGain(int bar, int bars) {
         int band = bars <= 1 ? 0 : Math.round(
                 (float) bar * (SPECTRUM_BANDS - 1)
                         / (float) (bars - 1));
-        if (band < KickDetector.LOW_BANDS) return LOW_TAU_MS;
-        double h = Math.sin(bar * 78.233) * 43758.5453;
-        return 25f + 65f * (float) (h - Math.floor(h));
+        if (band < 2) return BEAT_GAIN_KICK;
+        if (band < 4) return BEAT_GAIN_MID;
+        return 0f;
     }
 
-    /** (v1.10.53) Beat-kick boost for one bar (a 0..1
-     * addition, clamped by the caller): the kick is
-     * detected on the LOW bands, so the bars over those
-     * bands punch hardest (+0.45 quiet / +0.25 loud)
-     * while the rest get a smaller ripple (+0.12 /
-     * +0.06) — the beat reads as a bass punch with a
-     * small ripple, not a flat lift of the whole strip.
-     * The page mirrors this in JS (ldKickBoost). */
-    public static float kickBoost(int bar, int bars, float level) {
-        int band = bars <= 1 ? 0 : Math.round(
-                (float) bar * (SPECTRUM_BANDS - 1)
-                        / (float) (bars - 1));
-        if (band < KickDetector.LOW_BANDS) {
-            return level < 0.40f ? 0.45f : 0.25f;
-        }
-        return level < 0.40f ? 0.12f : 0.06f;
+    /** Beat-envelope decay factor for `dtMs`: multiply
+     * the envelope by this each tick (tau 70 ms). */
+    public static float beatEnvDecay(float dtMs) {
+        if (dtMs <= 0f) return 1f;
+        if (dtMs > 500f) dtMs = 500f;
+        return (float) Math.exp(-dtMs / BEAT_ENV_TAU_MS);
     }
 
     /** Exponential approach of `current` toward `target`

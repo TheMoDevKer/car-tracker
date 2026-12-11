@@ -65,8 +65,13 @@ import android.view.View;
  */
 public class NativeLightDanceView extends View {
 
-    /** Paint interval, ms (LD_PAINT_MS on the page). */
-    private static final long PAINT_MS = 33;
+    /** Paint interval, ms — 16 ms (60 fps) since round 19:
+     * at 30 fps a 24 ms rise was quantised to 33 ms and
+     * read as a lurch, not a punch; the bar-height target
+     * still arrives at ~20 Hz, but the beat envelope and
+     * the smoothing want the finer tick. 16 bars of fill
+     * rects are cheap at 60 fps. */
+    private static final long PAINT_MS = 16;
     /** Strip height, dp (LD_H = 40 on the page, v1.10.71 —
      * was 56; see the class comment). */
     private static final float STRIP_H_DP = 40f;
@@ -92,11 +97,22 @@ public class NativeLightDanceView extends View {
     private float alphaFactor = 1f;
     private int frame;
     private long t0Ms;
-    /** Per-bar smoothed levels (LightDance.barTauMs, bass
-     * bars fast — v1.10.53); null means snap on the next
-     * frame. lastT is the elapsedRealtime of the previous
-     * frame, -1 before the first. */
+    /** Per-bar smoothed levels (LightDance.smoothBar —
+     * one shared attack/release for every bar since round
+     * 19, so the strip rises as one wavefront); null means
+     * snap on the next frame. lastT is the elapsedRealtime
+     * of the previous frame, -1 before the first. */
     private float[] smoothed;
+    /** (v1.10.74 round 19) Beat envelope, one additive
+     * punch per bar: fired once per kick (rising edge of
+     * the onset flag), decaying with its own fast tau
+     * (70 ms), added to the normalised target before the
+     * view smoothing. prevOnset is the onset flag of the
+     * previous tick — the envelope fires only on the
+     * false->true edge, never once per tick while the
+     * 80 ms onset window is up. */
+    private float[] beatEnv;
+    private boolean prevOnset;
     private long lastT = -1;
     /** True once a silent frame has been painted (ldFlat):
      * further silent frames are skipped. */
@@ -130,7 +146,7 @@ public class NativeLightDanceView extends View {
         setVisibility(GONE);
     }
 
-    /** Start the ~33 ms ticker (call when the drive panel
+    /** Start the ~16 ms ticker (call when the drive panel
      * shows, like the page's ldStart on entering driving
      * mode). Reads the style now: off stays GONE with no
      * ticker. */
@@ -146,6 +162,8 @@ public class NativeLightDanceView extends View {
         t0Ms = SystemClock.elapsedRealtime();
         flatPainted = false;
         smoothed = null;
+        beatEnv = null;
+        prevOnset = false;
         lastT = -1;
         setVisibility(VISIBLE);
         handler.post(ticker);
@@ -166,6 +184,8 @@ public class NativeLightDanceView extends View {
             if (s != style) {
                 style = s;
                 smoothed = null;
+                beatEnv = null;
+                prevOnset = false;
                 lastT = -1;
                 flatPainted = false;
             }
@@ -182,7 +202,7 @@ public class NativeLightDanceView extends View {
 
     private void tick() {
         frame++;
-        if (frame % 30 == 0) refreshFromPrefs();
+        if (frame % 60 == 0) refreshFromPrefs();
         if (style == LightDance.STYLE_OFF) {
             setVisibility(GONE);
             stop();
@@ -208,32 +228,52 @@ public class NativeLightDanceView extends View {
         } else {
             vals = new float[n];
         }
-        if (!audible && flatPainted) return; // silent already
+        if (!audible && flatPainted) {
+            prevOnset = false;
+            return; // silent already
+        }
         long nowMs = SystemClock.elapsedRealtime();
         long dtMs = lastT > 0
                 ? Math.min(nowMs - lastT, 500) : 0;
+        if (beatEnv == null || beatEnv.length != n) {
+            beatEnv = new float[n];
+        }
         if (smoothed == null || smoothed.length != n
                 || lastT < 0 || !audible) {
             // First frame, length change, or silence: snap
             // flat at once, so the bars still go flat ~0.5 s
-            // after the sound stops.
+            // after the sound stops. Silence also clears
+            // the beat envelope — no punch in silence.
             smoothed = vals.clone();
+            for (int i = 0; i < n; i++) beatEnv[i] = 0f;
+            prevOnset = false;
         } else {
-            for (int i = 0; i < n; i++) {
-                smoothed[i] = LightDance.smoothToward(smoothed[i],
-                        vals[i], dtMs,
-                        LightDance.barTauMs(i, n));
+            // (v1.10.74 round 19) Beat envelope: fired once
+            // per kick, on the rising edge of the onset
+            // flag (the flag stays up ~80 ms, i.e. ~5 ticks
+            // at 60 fps — adding on every tick would stack
+            // the punch five times). It decays with its own
+            // fast tau and is added to the normalised target
+            // BEFORE the view smoothing, so the punch lands
+            // in one smoothing stage, on the kick bands
+            // only — no whole-strip block pulse.
+            float decay = LightDance.beatEnvDecay(dtMs);
+            if (onset && !prevOnset) {
+                for (int i = 0; i < n; i++) {
+                    beatEnv[i] += LightDance.beatGain(i, n);
+                }
             }
+            for (int i = 0; i < n; i++) {
+                beatEnv[i] *= decay;
+                float target = vals[i] + beatEnv[i];
+                if (target > 1f) target = 1f;
+                if (target < 0f) target = 0f;
+                smoothed[i] = LightDance.smoothBar(smoothed[i],
+                        target, dtMs);
+            }
+            prevOnset = onset;
         }
         lastT = nowMs;
-        if (onset) {
-            // Beat punch right after the smoothing, bass-led
-            // (LightDance.kickBoost, like ldApplyOnset).
-            for (int i = 0; i < n; i++) {
-                smoothed[i] = Math.min(1f, smoothed[i]
-                        + LightDance.kickBoost(i, n, smoothed[i]));
-            }
-        }
         float t = (nowMs - t0Ms) / 1000f;
         drawVals = smoothed;
         drawTimeSec = t;

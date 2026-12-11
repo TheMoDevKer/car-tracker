@@ -238,9 +238,11 @@ public class VisualizerBandsTest {
                 "a real tone peaks above the gate");
 
         // The reported bug, end to end: a 1-LSB FFT frame
-        // maps to raw bands of ~0.18 (the old gate opened
-        // on them and the normaliser amplified them to
-        // ~0.9), but with the gate closed the published
+        // maps to raw bands well above 0 on the dB map
+        // (band 0 reads ~0.31 from the DC energy alone —
+        // the old peak map read ~0.18 — and the old gate
+        // opened on them and the normaliser amplified them
+        // to ~0.9), but with the gate closed the published
         // bands are all zero — the dance stays flat.
         float[] noiseSp = VisualizerBands.toSpectrum(silence1,
                 44100, 1024);

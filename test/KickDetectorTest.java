@@ -40,6 +40,18 @@ public class KickDetectorTest {
         near(KickDetector.lowLevel(new float[]{0.9f}), 0.3f, 0.001f,
                 "lowLevel pads a short frame with 0");
 
+        // lowLevelWeighted: band 1 (the kick fundamental)
+        // weighs 0.6, band 0 0.4; band 2 (toms) is out.
+        near(KickDetector.lowLevelWeighted(
+                        spectrum(0.3f, 0.6f, 0.9f)),
+                0.48f, 0.001f,
+                "weighted low is 0.6*band1 + 0.4*band0");
+        check(KickDetector.lowLevelWeighted(null) == 0f,
+                "weighted low of null is 0");
+        near(KickDetector.lowLevelWeighted(new float[]{0.9f}),
+                0.36f, 0.001f,
+                "weighted low pads a short frame with 0");
+
         // A low-band jump stamps a kick while audible.
         KickDetector k = new KickDetector();
         check(!k.feed(0.10f, true, 0), "first frame never fires");
@@ -56,7 +68,7 @@ public class KickDetectorTest {
         check(!mute.feed(0.85f, false, 23),
                 "inaudible low jump stamps no kick");
 
-        // A rise below KICK_RISE stamps nothing (a
+        // A rise below FLUX_FLOOR stamps nothing (a
         // sustained bass note rising slowly is not a kick).
         KickDetector slow = new KickDetector();
         slow.feed(0.40f, true, 0);
@@ -88,6 +100,34 @@ public class KickDetectorTest {
         check(once.feed(0.85f, true, 23), "first kick fires");
         check(!once.feed(0.86f, true, 46),
                 "sustained high low level does not re-fire");
+
+        // Refractory: a second big rise 50 ms after a kick
+        // stamps nothing, even though the flux is large;
+        // the same rise 100 ms after the kick fires.
+        KickDetector refractory = new KickDetector();
+        refractory.feed(0.10f, true, 0);
+        check(refractory.feed(0.85f, true, 23),
+                "first kick fires");
+        refractory.feed(0.10f, true, 46);
+        check(!refractory.feed(0.85f, true, 73),
+                "rise inside the 90 ms refractory fires nothing");
+        refractory.feed(0.10f, true, 100);
+        check(refractory.feed(0.85f, true, 123),
+                "rise after the refractory fires again");
+
+        // Busy material raises the bar: after a run of
+        // large fluxes the EMA is high, so a moderate
+        // rise that would fire on a quiet song does not.
+        KickDetector busy = new KickDetector();
+        busy.feed(0.10f, true, 0);
+        check(busy.feed(0.85f, true, 23), "busy: first kick fires");
+        busy.feed(0.85f, true, 46);
+        busy.feed(0.10f, true, 69);
+        check(busy.feed(0.85f, true, 115),
+                "busy: a full kick still fires after refractory");
+        busy.feed(0.10f, true, 138);
+        check(!busy.feed(0.25f, true, 161),
+                "busy: a moderate rise is swallowed by the EMA");
 
         // Reset clears the stamp and the history.
         once.reset();

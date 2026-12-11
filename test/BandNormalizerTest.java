@@ -55,6 +55,14 @@ public class BandNormalizerTest {
                 + t[0]);
         check(t[10] > 0.5f, "quiet treble normalises up, got "
                 + t[10]);
+        // (v1.10.74 round 19) The 50/50 global mix keeps
+        // the strip's contrast: the old per-band-only gain
+        // pinned the treble to 1.0 too, so the whole strip
+        // read as one block; now the treble stays clearly
+        // below the bass.
+        check(t[10] < t[0] - 0.15f,
+                "global mix keeps treble below bass, got "
+                        + t[10] + " vs bass " + t[0]);
 
         // A broadband burst after a treble-heavy passage:
         // the treble follower is high from the hats, so
@@ -112,14 +120,25 @@ public class BandNormalizerTest {
                 "follower decays while inaudible");
 
         // A band at its sustained peak reads ~1.0, a band
-        // at half its peak reads ~0.5.
+        // at half its peak reads ~0.43 (gamma 1.25 pulls
+        // the 0.51 gain-corrected value down a little).
         BandNormalizer peak = new BandNormalizer();
         float[] loud = flat(0.8f);
         feed(peak, loud, 0, 30);
         float[] half = flat(0.4f);
         float[] h = peak.normalize(half, true, 31 * 33L);
-        check(h[5] > 0.4f && h[5] < 0.65f,
-                "half-peak band reads ~0.5, got " + h[5]);
+        check(h[5] > 0.35f && h[5] < 0.65f,
+                "half-peak band reads ~0.43, got " + h[5]);
+
+        // (v1.10.74 round 19) The follower never pins at
+        // 1.0: a sustained full-scale passage clamps it
+        // at 0.95, so the quiet passage after it is not
+        // divided by a stale loud scale.
+        BandNormalizer ceiling = new BandNormalizer();
+        feed(ceiling, flat(1.0f), 0, 30);
+        check(Math.abs(ceiling.follower(5) - 0.95f) < 0.001f,
+                "follower clamps at 0.95, got "
+                        + ceiling.follower(5));
 
         // Null / short input pads with silence and never
         // throws; reset clears the followers.

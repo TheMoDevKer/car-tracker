@@ -192,30 +192,57 @@ public class LightDanceTest {
         check(g[0] == 0f && g[1] == 0f,
                 "zero bars gives zero geometry");
 
-        // (v1.10.42, retuned v1.10.48, bass fast v1.10.53)
-        // Per-bar time constants: the bass bars (0..2)
-        // punch fast at 8 ms, the rest are 25..90 ms from
-        // a hash of the bar index, deterministic and
-        // spread wide enough that the bars lag the music
-        // differently. The old 70..240 ms stretched a
-        // 50 ms beat to ~300 ms through the triple
-        // smoothing, so the bars "stretched" instead of
-        // jumping.
-        for (int b = 0; b < 3; b++) {
-            check(LightDance.barTauMs(b) == 8f,
-                    "bass tau is 8 ms, bar " + b);
+        // (v1.10.74 round 19) ONE shared smoothing for
+        // every bar: attack 24 ms rising, release 60 ms
+        // falling — the per-bar hash taus (8 ms bass,
+        // 25..90 ms elsewhere) are gone, because they
+        // made each bar rise on its own clock and the
+        // strip had no coherent wavefront. A transient
+        // reaches ~49% in one 16 ms frame rising and
+        // falls ~23% falling, the same for every bar.
+        near(LightDance.smoothBar(0f, 1f, 16f), 0.487f, 0.002f,
+                "rising step covers ~49% in 16 ms");
+        near(LightDance.smoothBar(1f, 0f, 16f), 0.765f, 0.002f,
+                "falling step covers ~23% in 16 ms");
+        near(LightDance.smoothBar(0.2f, 0.8f, 0f), 0.2f, 0.001f,
+                "zero dt means no motion");
+        float step0 = LightDance.smoothBar(0.5f, 1f, 16f);
+        for (int b = 1; b < 16; b++) {
+            near(LightDance.smoothBar(0.5f, 1f, 16f), step0,
+                    0.0001f, "every bar moves the same");
         }
-        float tauMin = 1e9f, tauMax = -1e9f;
-        for (int b = 3; b < 16; b++) {
-            float tau = LightDance.barTauMs(b);
-            check(tau >= 25f && tau <= 90f,
-                    "tau in range, bar " + b);
-            if (tau < tauMin) tauMin = tau;
-            if (tau > tauMax) tauMax = tau;
-        }
-        check(LightDance.barTauMs(5) == LightDance.barTauMs(5),
-                "tau is deterministic");
-        check(tauMax - tauMin > 30f, "taus spread over the bars");
+
+        // Beat envelope gains (v1.10.74 round 19): a FIXED
+        // additive punch on the kick bands only — +0.22 on
+        // bands 0-1, +0.10 on bands 2-3, nothing above —
+        // so the beat lands on the bass without lifting
+        // the whole strip as one block. The 24-bar laser
+        // maps its bars onto the bands first.
+        near(LightDance.beatGain(0, 16), 0.22f, 0.001f,
+                "bar 0 (band 0) punches +0.22");
+        near(LightDance.beatGain(1, 16), 0.22f, 0.001f,
+                "bar 1 (band 1) punches +0.22");
+        near(LightDance.beatGain(2, 16), 0.10f, 0.001f,
+                "bar 2 (band 2) punches +0.10");
+        near(LightDance.beatGain(3, 16), 0.10f, 0.001f,
+                "bar 3 (band 3) punches +0.10");
+        near(LightDance.beatGain(4, 16), 0f, 0.001f,
+                "bar 4 (band 4) gets no punch");
+        near(LightDance.beatGain(15, 16), 0f, 0.001f,
+                "treble bar gets no punch");
+        near(LightDance.beatGain(0, 24), 0.22f, 0.001f,
+                "laser bar 0 is a kick bar");
+        near(LightDance.beatGain(3, 24), 0.10f, 0.001f,
+                "laser bar 3 is a mid bar");
+        near(LightDance.beatGain(6, 24), 0f, 0.001f,
+                "laser bar 6 is past the punch");
+        near(LightDance.beatEnvDecay(70f), 0.368f, 0.002f,
+                "envelope halves in one tau");
+        near(LightDance.beatEnvDecay(0f), 1f, 0.001f,
+                "zero dt keeps the envelope");
+        check(LightDance.beatEnvDecay(140f)
+                        < LightDance.beatEnvDecay(70f),
+                "envelope decays over time");
 
         // (v1.10.42) Exponential approach: no time means no
         // motion, a fast bar (tau 70) covers ~38% of the
@@ -234,9 +261,11 @@ public class LightDanceTest {
 
         // (v1.10.42) Bars move independently: settle the
         // smoothed strip on frame A bands (low bands loud),
-        // then one 33 ms step toward frame B bands (low
+        // then one 16 ms step toward frame B bands (low
         // drops, high jumps) — some bars must rise while
-        // others fall, all still following the real bands.
+        // others fall, all still following the real bands
+        // (now with the SAME tau — the direction differs,
+        // the speed does not).
         float[] specA = new float[16];
         float[] specB = new float[16];
         for (int b = 0; b < 16; b++) {
@@ -249,26 +278,26 @@ public class LightDanceTest {
                 LightDance.STYLE_RAINBOW);
         int rose = 0, fell = 0;
         for (int b = 0; b < sm.length; b++) {
-            float after = LightDance.smoothToward(sm[b], tgt[b],
-                    33f, LightDance.barTauMs(b));
+            float after = LightDance.smoothBar(sm[b], tgt[b],
+                    16f);
             if (after > sm[b] + 0.001f) rose++;
             else if (after < sm[b] - 0.001f) fell++;
         }
         check(rose > 0 && fell > 0,
                 "some bars rise while others fall");
 
-        // (v1.10.42) One 33 ms step toward 1.0 from 0.5:
-        // the fastest bar moves clearly more than the
-        // slowest bar, so the strip never moves as a block.
+        // (v1.10.74 round 19) One 16 ms step toward 1.0
+        // from 0.5: EVERY bar moves by the same amount —
+        // the strip rises as one wavefront, never as a
+        // spread of independent bars.
         float dMin = 1f, dMax = 0f;
         for (int b = 0; b < 16; b++) {
-            float d = LightDance.smoothToward(0.5f, 1f, 33f,
-                    LightDance.barTauMs(b)) - 0.5f;
+            float d = LightDance.smoothBar(0.5f, 1f, 16f) - 0.5f;
             if (d < dMin) dMin = d;
             if (d > dMax) dMax = d;
         }
-        check(dMax - dMin > 0.05f,
-                "per-bar taus spread the motion");
+        check(dMax - dMin < 0.001f,
+                "shared tau moves every bar the same");
 
         System.out.println("LightDanceTest: " + checks + " checks passed");
     }

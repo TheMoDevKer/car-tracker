@@ -395,18 +395,21 @@ if grep -q "driveLightDance" \
     /dev/null; then
     echo "FAIL: HTML light-dance canvas must be gone"; exit 1;
 fi
-# (v1.10.42) Light-dance columns must stay separate and
-# move independently: gap as a fraction of pitch, neon
-# glow contained in the gap, per-bar smoothing taus.
+# (v1.10.42, shared taus v1.10.74 round 19) Light-dance
+# columns must stay separate: gap as a fraction of pitch,
+# neon glow contained in the gap, one shared smoothing
+# for every bar (the per-bar hash taus are gone — they
+# made each bar rise on its own clock and the strip had
+# no coherent wavefront).
 grep -q "barGeometry" \
     app/src/main/java/com/cartracker/app/LightDance.java \
     || { echo "FAIL: LightDance must expose barGeometry"; exit 1; }
 grep -q "GAP_FRAC" \
     app/src/main/java/com/cartracker/app/LightDance.java \
     || { echo "FAIL: gap fraction must be defined"; exit 1; }
-grep -q "barTauMs" \
+grep -q "VIEW_ATTACK_TAU_MS" \
     app/src/main/java/com/cartracker/app/LightDance.java \
-    || { echo "FAIL: per-bar time constants must exist"; exit 1; }
+    || { echo "FAIL: shared bar time constants must exist"; exit 1; }
 grep -q "smoothToward" \
     app/src/main/java/com/cartracker/app/LightDance.java \
     || { echo "FAIL: per-bar smoothing must exist"; exit 1; }
@@ -645,9 +648,12 @@ grep -q "isOnset" \
 grep -q "public boolean isOnset" \
     app/src/main/java/com/cartracker/app/CarLinkServer.java \
     || { echo "FAIL: server must expose the onset"; exit 1; }
-grep -q "25f + 65f" \
+grep -q "VIEW_ATTACK_TAU_MS = 24f" \
     app/src/main/java/com/cartracker/app/LightDance.java \
-    || { echo "FAIL: bar taus must be 25..90 ms"; exit 1; }
+    || { echo "FAIL: shared attack tau must be 24 ms"; exit 1; }
+grep -q "VIEW_RELEASE_TAU_MS = 60f" \
+    app/src/main/java/com/cartracker/app/LightDance.java \
+    || { echo "FAIL: shared release tau must be 60 ms"; exit 1; }
 grep -q "toSpectrum" \
     app/src/main/java/com/cartracker/app/LocalPlayer.java \
     || { echo "FAIL: local player must map Visualizer FFT to the spectrum"; exit 1; }
@@ -697,25 +703,29 @@ fi
     app/src/main/java/com/cartracker/app/*.java \
     || { echo "FAIL: the old 3-band light-dance helpers must be gone"; exit 1; }
 echo "Light-dance spectrum guards: 16 log-spaced bands + phone FFT + dance permission note"
-# (v1.10.50) One column worked: the Visualizer FFT was read
-# with the wrong layout AND the bands were mean-scaled, so
-# one loud bin in a 79-bin band read 1/79th as loud as the
-# same bin in a 1-bin band and only the bass column moved.
-# The fix: the documented FFT layout (fft[0] DC, fft[1]
-# Nyquist, bin k at fft[2k]/fft[2k+1], k * Fs / n) and peak
-# bin magnitude per band, dB-mapped — on both the local
-# Visualizer path and the phone SpectrumAnalyzer — plus a
-# once-per-second spectrum line in the diagnostics log so
-# the live bands are visible instead of guessed.
-grep -q "levelForMagnitude" \
+# (v1.10.50, energy v1.10.74 round 19) One column worked:
+# the Visualizer FFT was read with the wrong layout AND the
+# bands were mean-scaled, so one loud bin in a 79-bin band
+# read 1/79th as loud as the same bin in a 1-bin band and
+# only the bass column moved. The fix: the documented FFT
+# layout (fft[0] DC, fft[1] Nyquist, bin k at
+# fft[2k]/fft[2k+1], k * Fs / n) and per-band ENERGY
+# (sum of squared magnitudes, Parseval), dB-mapped — on
+# both the local Visualizer path and the phone
+# SpectrumAnalyzer — plus a once-per-second spectrum line
+# in the diagnostics log so the live bands are visible
+# instead of guessed. (Round 19: peak bin -> energy, dB
+# floor -48 -> -60 — the peak jumped 3-6 dB between
+# frames with no real change, so the bars twitched.)
+grep -q "levelForEnergy" \
     app/src/main/java/com/cartracker/app/VisualizerBands.java \
-    || { echo "FAIL: Visualizer bands must use the peak dB map"; exit 1; }
+    || { echo "FAIL: Visualizer bands must use the energy dB map"; exit 1; }
 grep -q "DB_FLOOR" \
     app/src/main/java/com/cartracker/app/VisualizerBands.java \
     || { echo "FAIL: Visualizer bands must have a dB floor"; exit 1; }
-grep -q "levelForMagnitude" \
+grep -q "levelForEnergy" \
     app/src/main/java/com/cartracker/app/SpectrumAnalyzer.java \
-    || { echo "FAIL: phone spectrum must use the peak dB map"; exit 1; }
+    || { echo "FAIL: phone spectrum must use the energy dB map"; exit 1; }
 ! grep -q "sum\[band\] += mag" \
     app/src/main/java/com/cartracker/app/VisualizerBands.java \
     app/src/main/java/com/cartracker/app/SpectrumAnalyzer.java \
@@ -1420,6 +1430,35 @@ fi
 grep -q "audible = lp.visualizerAudible();" \
     app/src/main/java/com/cartracker/app/PlayerRouter.java \
     || { echo "FAIL: local dance must use the real audibility gate"; exit 1; }
+# (v1.10.74 round 19) The natural dance: one shared
+# smoothing for every bar (no per-bar hash taus), the
+# beat as a fixed envelope on the kick bands only (no
+# level-dependent whole-strip boost), a 60 fps painter,
+# flux kick detection, and the energy normaliser with
+# its global mix — per the GapGPT / Claude Opus 5.5
+# consultation, corrected where it inverted this code's
+# smoothing convention (the analyzer attack stays
+# 0.85/0.98 = weight on the difference, tau ~12/6 ms).
+grep -q "smoothBar" \
+    app/src/main/java/com/cartracker/app/LightDance.java \
+    || { echo "FAIL: shared bar smoothing missing"; exit 1; }
+grep -q "beatGain" \
+    app/src/main/java/com/cartracker/app/LightDance.java \
+    || { echo "FAIL: beat envelope gains missing"; exit 1; }
+if grep -q "barTauMs\|kickBoost" \
+    app/src/main/java/com/cartracker/app/LightDance.java \
+    app/src/main/java/com/cartracker/app/NativeLightDanceView.java; then
+    echo "FAIL: per-bar hash taus and the old kick boost must be gone"; exit 1;
+fi
+grep -q "PAINT_MS = 16" \
+    app/src/main/java/com/cartracker/app/NativeLightDanceView.java \
+    || { echo "FAIL: dance painter must run at 60 fps"; exit 1; }
+grep -q "lowLevelWeighted" \
+    app/src/main/java/com/cartracker/app/KickDetector.java \
+    || { echo "FAIL: flux kick detection missing"; exit 1; }
+grep -q "globalFollower" \
+    app/src/main/java/com/cartracker/app/BandNormalizer.java \
+    || { echo "FAIL: normaliser global mix missing"; exit 1; }
 grep -q "topRow + ROUTE_BTN_DP + ROW_GAP_DP" \
     app/src/main/java/com/cartracker/app/MapChromeLayout.java \
     || { echo "FAIL: north must sit one row below the routing button"; exit 1; }

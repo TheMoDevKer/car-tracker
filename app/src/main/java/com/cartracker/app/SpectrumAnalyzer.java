@@ -15,23 +15,25 @@ package com.cartracker.app;
  * How it works: PCM accumulates into a 1024-frame window
  * (~23 ms at 44.1 kHz, so at most ~43 FFTs/s); a full
  * window runs a Hann-windowed iterative radix-2 FFT, and
- * the bin magnitudes map onto the 16 bands. (v1.10.50)
- * each band reads its PEAK bin magnitude, dB-mapped
- * (level = (20*log10(peak / MAG_FULL) + 48) / 48,
- * clamped 0..1) — the old mean magnitude divided one loud
- * bin by the band's bin count, so the wide high bands read
- * at the floor and only the bass column moved on the
- * device. Peak, not mean, so a band with one loud bin and
- * 78 quiet ones still dances; dB, not sqrt(linear), so
- * quiet bands are not compressed into the floor. Per-band
- * smoothing is fast attack (0.85, 0.98 on the low bands)
- * with a ~80 ms release, so a beat lands at once and
- * falls instead of snapping. Beat onsets are KICKS now
- * (v1.10.53): KickDetector watches the low bands only,
- * so a hi-hat never fires the punch. The published bands
- * go through BandNormalizer, so each band dances in its
- * own range instead of the whole strip pulsing as a
- * block.
+ * the bin energies map onto the 16 bands. (v1.10.74 round
+ * 19) each band reads the SUM of its bins' POWER
+ * (Parseval), dB-mapped (level =
+ * (10*log10(E / ENERGY_REF) + 60) / 57, clamped 0..1) —
+ * the old PEAK bin jumped 3-6 dB between frames with no
+ * real change, so the bars twitched on noise and a
+ * sustained note read unsteady; energy follows the
+ * note's real power. Per-band smoothing is fast attack
+ * (0.85, 0.98 on the low bands — these are weights on
+ * the DIFFERENCE, i.e. tau ~12/6 ms, already faster
+ * than the 50 ms an outside review once recommended
+ * after inverting the convention; do NOT "fix" them to
+ * 0.35) with a ~80 ms release, so a beat lands at once
+ * and falls instead of snapping. Beat onsets are KICKS
+ * now (v1.10.53): KickDetector watches the low bands
+ * only, so a hi-hat never fires the punch. The published
+ * bands go through BandNormalizer, so each band dances
+ * in its own range instead of the whole strip pulsing as
+ * a block.
  *
  * (v1.10.51) The local player feeds this a second way:
  * feedWaveform() takes the Visualizer's 8-bit unsigned
@@ -82,24 +84,32 @@ public final class SpectrumAnalyzer {
     private static final double RELEASE_TAU_MS = 80.0;
 
     /** Bin magnitude of a full-scale sine with a Hann
-     * window: |X| = A * N / 4, so 256 at full scale — the
-     * 0 dB reference for the peak level map below. */
+     * window: |X| = A * N / 4, so 256 at full scale. */
     private static final float MAG_FULL = 256f;
 
-    /** dB floor for the peak level map (same rule as
-     * VisualizerBands): a peak at or below this reads as
-     * silence. A single-LSB bin reads ~0.12, silence
-     * reads 0. */
-    private static final float DB_FLOOR = -48f;
+    /** Energy of a full-scale sine: one bin at magnitude
+     * MAG_FULL (256^2). The 0 dB reference for the energy
+     * map below. */
+    private static final float ENERGY_REF = MAG_FULL * MAG_FULL;
 
-    /** Peak bin magnitude -> 0..1 level, dB-style: a
-     * full-scale peak (256) reads 1, a peak of 20 reads
-     * ~0.66, a peak of 1 reads ~0.12, silence reads 0. */
-    static float levelForMagnitude(double peak) {
-        if (peak <= 0) return 0f;
-        double db = 20.0 * Math.log10(peak / MAG_FULL);
+    /** dB floor for the energy level map (same rule as
+     * VisualizerBands): energy at or below this reads as
+     * silence. (Round 19: -60, was -48.) */
+    private static final float DB_FLOOR = -60f;
+
+    /** Top of the map: energy at or above this reads 1.
+     * (Round 19: -3 dB.) */
+    private static final float DB_TOP = -3f;
+
+    /** Band energy -> 0..1 level, dB-style: a full-scale
+     * sine's energy reads 1, energy at the floor reads 0,
+     * silence reads 0. */
+    static float levelForEnergy(double energy) {
+        if (energy <= 0) return 0f;
+        double db = 10.0 * Math.log10(energy / ENERGY_REF);
         if (db <= DB_FLOOR) return 0f;
-        float v = (float) ((db - DB_FLOOR) / -DB_FLOOR);
+        float v = (float) ((db - DB_FLOOR)
+                / (DB_TOP - DB_FLOOR));
         return v > 1f ? 1f : v;
     }
 
@@ -198,7 +208,7 @@ public final class SpectrumAnalyzer {
     }
 
     /** One FFT on the full window: Hann window, radix-2
-     * FFT, per-band magnitudes, smoothing, kick stamp,
+     * FFT, per-band energies, smoothing, kick stamp,
      * normalisation, and one snapshot in the delay ring. */
     private void analyze(long nowMs) {
         for (int n = 0; n < WINDOW; n++) {
@@ -215,17 +225,23 @@ public final class SpectrumAnalyzer {
         float rms = (float) Math.sqrt(sumSq / WINDOW);
         lastRms = rms;
         float[] target = new float[BANDS];
-        double[] peak = new double[BANDS];
+        double[] energy = new double[BANDS];
         for (int k = 1; k < WINDOW / 2; k++) {
-            double mag = Math.sqrt(
-                    fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k]);
+            double mag2 = fftRe[k] * fftRe[k]
+                    + fftIm[k] * fftIm[k];
             int band = LightDance.bandForFreq(
                     (double) k * SAMPLE_RATE / WINDOW);
             if (band < 0) continue;
-            if (mag > peak[band]) peak[band] = mag;
+            // (v1.10.74 round 19) Sum of power per band
+            // (Parseval), not the peak bin: one bin's
+            // magnitude jumps 3-6 dB between frames with
+            // no real change, so the peak made the bars
+            // twitch on noise; energy follows the note's
+            // real power and a sustained note reads steady.
+            energy[band] += mag2;
         }
         for (int b = 0; b < BANDS; b++) {
-            target[b] = levelForMagnitude(peak[b]);
+            target[b] = levelForEnergy(energy[b]);
         }
         long dtMs = lastFrameMs < 0 ? 23
                 : Math.min(Math.max(nowMs - lastFrameMs, 1), 100);
@@ -244,12 +260,13 @@ public final class SpectrumAnalyzer {
                     : cur + (tgt - cur) * release;
         }
         lastFrameMs = nowMs;
-        // (v1.10.53) Kick on the SMOOTHED low bands: a
-        // sharp rise in bands 0..2 stamps the beat; a
-        // hi-hat (high bands only) leaves them flat and
-        // never fires. The RMS gate is the same 0.03 the
-        // old overall rule used.
-        kick.feed(KickDetector.lowLevel(smoothed),
+        // (v1.10.53, weighted v1.10.74 round 19) Kick on
+        // the SMOOTHED low bands: a sharp rise in the
+        // kick's home (band 1 weighted 0.6, band 0 0.4)
+        // stamps the beat; a hi-hat (high bands only)
+        // leaves them flat and never fires. The RMS gate
+        // is the same 0.03 the old overall rule used.
+        kick.feed(KickDetector.lowLevelWeighted(smoothed),
                 rms > ONSET_MIN_RMS, nowMs);
         // (v1.10.53) Per-band normalisation for
         // publication: the ring and bandsNow() carry the
