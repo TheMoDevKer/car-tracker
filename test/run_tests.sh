@@ -1290,6 +1290,17 @@ grep -q "topRow.setWeightSum(1.0f);" \
 [ "$(grep -c 'new LinearLayout.LayoutParams(0, dp(44), 0.48f);' \
     app/src/main/java/com/cartracker/app/RoutePanelView.java)" = "2" ] \
     || { echo "FAIL: search box and nav bar must both be 0.48"; exit 1; }
+# (v1.10.74 round 13) A cached graph is only trusted when
+# its size matches the catalog — otherwise a stale graph
+# (e.g. pre-roundabout-fix) would keep routing silently,
+# and a missing/stale backbone must be fetched (it had no
+# auto-download before).
+grep -q "f.length() != wantSize" \
+    app/src/main/java/com/cartracker/app/RouteSession.java \
+    || { echo "FAIL: graph load must validate size"; exit 1; }
+grep -q "host.downloadGraph(BACKBONE_FILE);" \
+    app/src/main/java/com/cartracker/app/RouteSession.java \
+    || { echo "FAIL: missing backbone must auto-download"; exit 1; }
 # (v1.10.74 round 13) Road + POI names are bundled and loaded.
 [ -s app/src/main/assets/roadnames.json ] \
     || { echo "FAIL: roadnames.json asset missing"; exit 1; }

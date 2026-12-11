@@ -41,23 +41,18 @@ public class RouteSession implements RoutePanelView.Listener,
 
     // ---- Graph catalog (Drive direct links, filled after
     // the round-12 upload; sizes + SHA-256 from the build.
-    // Round 13: the graphs were REBUILT with the roundabout
-    // one-way fix (new sizes/SHAs: Kerman 41819792 /
-    // bd5e8774..., backbone 13749032 / adf3cca5...), but the
-    // Drive upload was STOPPED by the user on 2026-12-11
-    // ("گوگل من چکار داری؟!") — Drive still holds the v1
-    // graphs, so this build keeps the v1 sizes/SHAs. Once
-    // the user approves the Drive update, upload the new
-    // versions (same file IDs) and switch these constants
-    // to the round-13 values. ----
+    // Round 13: rebuilt with the roundabout one-way fix —
+    // same Drive file IDs (new versions, uploaded 2026-12-11
+    // ~12:54 after the user signed in with the current
+    // password), new sizes/SHAs below. ----
     public static final String KERMAN_FILE = "kerman.graph";
     public static final String BACKBONE_FILE = "backbone.graph";
-    public static final long KERMAN_SIZE = 42180708L;
-    public static final long BACKBONE_SIZE = 14225532L;
+    public static final long KERMAN_SIZE = 41819792L;
+    public static final long BACKBONE_SIZE = 13749032L;
     public static final String KERMAN_SHA =
-            "349514079f19fd5ef08d9edadc6188df1e1d777afb4320f256502697c7378baf";
+            "bd5e87749742a1e3448fdf56eb437b96b9add4009687b8eba1c2c204489f5ba9";
     public static final String BACKBONE_SHA =
-            "8506810a696eb9632f2383d12543d8c8f93a83d408620d3bb8a5524ce3ad6ad8";
+            "adf3cca5cca5f9cedf6547b60b880e727b4645385fcca20bafc313999dd15b38";
     public static String KERMAN_URL =
             "https://drive.google.com/file/d/13sqNPVjEQXW9X-UYHOGnFw9Bi7RpKotT/view?usp=drivesdk";
     public static String BACKBONE_URL =
@@ -156,19 +151,38 @@ public class RouteSession implements RoutePanelView.Listener,
                 final List<RouteGraph> loaded =
                         new ArrayList<RouteGraph>();
                 File dir = routingDir();
+                // (v1.10.74 round 13) A cached graph is only
+                // trusted when its size matches the catalog:
+                // after a graph update (roundabout fix) the
+                // old cached file must NOT keep routing
+                // silently — a size mismatch counts as
+                // missing, so it is re-downloaded below.
                 RouteGraph kerman = loadFile(
-                        new File(dir, KERMAN_FILE));
+                        new File(dir, KERMAN_FILE), KERMAN_SIZE);
                 if (kerman != null) loaded.add(kerman);
                 RouteGraph backbone = loadFile(
-                        new File(dir, BACKBONE_FILE));
+                        new File(dir, BACKBONE_FILE),
+                        BACKBONE_SIZE);
                 if (backbone != null) loaded.add(backbone);
                 final boolean hasKerman = kerman != null;
+                final boolean hasBackbone = backbone != null;
                 ui.post(new Runnable() {
                     public void run() {
                         graphsLoading = false;
                         if (hasKerman) {
                             graphs = loaded;
                             kermanMissing = false;
+                            // (round 13) The backbone had no
+                            // auto-download before: a fresh
+                            // install (or a stale backbone)
+                            // used to route Kerman-only
+                            // forever. Fetch it now; routing
+                            // continues on Kerman meanwhile,
+                            // and onGraphDownloaded reloads
+                            // both graphs when it finishes.
+                            if (!hasBackbone) {
+                                host.downloadGraph(BACKBONE_FILE);
+                            }
                             if (onReady != null) onReady.run();
                             if (pendingDest) {
                                 pendingDest = false;
@@ -188,8 +202,8 @@ public class RouteSession implements RoutePanelView.Listener,
         });
     }
 
-    private RouteGraph loadFile(File f) {
-        if (f == null || !f.exists() || f.length() < 24) {
+    private RouteGraph loadFile(File f, long wantSize) {
+        if (f == null || !f.exists() || f.length() != wantSize) {
             return null;
         }
         try {
