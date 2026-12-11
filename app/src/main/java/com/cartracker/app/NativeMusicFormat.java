@@ -112,6 +112,15 @@ public final class NativeMusicFormat {
         return "لیست پخش در دسترس نیست";
     }
 
+    /** (v1.10.74 round 11) Empty text for the favorites
+     * view: a search with no hit, or no hearted song
+     * yet. */
+    public static String favEmptyMessage(boolean searching) {
+        if (searching) return "چیزی پیدا نشد";
+        return "هنوز آهنگی به علاقه‌مندی‌ها اضافه نشده است"
+                + " — روی قلب کنار دکمهٔ پخش بزنید";
+    }
+
     /** The status line (the page's pollPlayer status
      * rules, in the same priority order):
      * - phone source: connected name / waiting;

@@ -98,6 +98,26 @@ public class MusicQueueNativeList {
     private boolean hasMore = false;
     /** True while the native list is showing. */
     private boolean shown;
+    /** (v1.10.74 round 11) Favorites mode: the list
+     * shows the hearted songs (PlayerRouter
+     * .favoritesQueueJson) instead of the active
+     * source's list. A list mode, not a source. */
+    private boolean favoritesMode;
+
+    /** (v1.10.74 round 11) Switch the favorites mode
+     * on/off. Invalidates the parsed-page cache and
+     * refreshes when shown, so the switch is instant. */
+    public void setFavoritesMode(boolean on) {
+        if (favoritesMode == on) return;
+        favoritesMode = on;
+        parsedQueueCache.invalidate();
+        if (shown) refresh();
+    }
+
+    /** True while the list shows favorites. */
+    public boolean isFavoritesMode() {
+        return favoritesMode;
+    }
     /** (v1.10.65, native rewrite) True once the list is
      * hosted inside the native music page instead of
      * over the HTML #musicQueueList: the page no longer
@@ -347,7 +367,9 @@ public class MusicQueueNativeList {
         if (!shown) return;
         String json;
         try {
-            json = PlayerRouter.queueJson(appCtx);
+            json = favoritesMode
+                    ? PlayerRouter.favoritesQueueJson(appCtx)
+                    : PlayerRouter.queueJson(appCtx);
         } catch (Exception e) {
             return;
         }

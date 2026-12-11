@@ -90,6 +90,13 @@ public class NativeMusicTest {
         eq(NativeMusicFormat.emptyMessage("local", 3, 0,
                 false, false), "لیست پخش در دسترس نیست",
                 "empty local with tracks is the generic text");
+        eq(NativeMusicFormat.favEmptyMessage(false),
+                "هنوز آهنگی به علاقه‌مندی‌ها اضافه نشده است"
+                + " — روی قلب کنار دکمهٔ پخش بزنید",
+                "empty favorites");
+        eq(NativeMusicFormat.favEmptyMessage(true),
+                "چیزی پیدا نشد",
+                "empty favorites while searching");
         eq(NativeMusicFormat.statusText("carlink", "carlink",
                 true, "گوشی", "", "", "آهنگ", 3, 0, true),
                 "متصل: گوشی", "status phone connected");

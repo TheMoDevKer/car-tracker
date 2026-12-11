@@ -1187,6 +1187,34 @@ public class CarLinkServer {
         return bitmapToBase64(bmp);
     }
 
+    /** (v1.10.74 round 11) True when a queue item has a
+     * cached cover (cheap — no re-encode). */
+    public boolean hasQueueArt(long id) {
+        synchronized (queueLock) {
+            return queueArt.get(id) != null;
+        }
+    }
+
+    /** (v1.10.74 round 11) The phone queue id whose
+     * title/artist/duration match a favorite (-1 when
+     * the song is not in the phone's list). */
+    public long findQueueItemByIdentity(String title,
+                                        String artist,
+                                        long durationMs) {
+        String id = MusicFavorites.identity(title, artist,
+                durationMs);
+        synchronized (queueLock) {
+            for (QueueCodec.Item it : queueItems) {
+                if (it != null && id.equals(
+                        MusicFavorites.identity(it.title,
+                                it.artist, it.durationMs))) {
+                    return it.id;
+                }
+            }
+        }
+        return -1;
+    }
+
     /** Phone status as JSON for the WebView chip:
      * {"connected","version","bat","chg","sig","op","net"}.
      * connected:false while no phone is linked, so the page

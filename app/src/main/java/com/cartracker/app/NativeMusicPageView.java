@@ -155,6 +155,12 @@ public class NativeMusicPageView extends FrameLayout {
     private ImageButton srcLocalBtn;
     private ImageButton srcPhoneBtn;
     private ImageButton srcSyncedBtn;
+    /** (v1.10.74 round 11) Favorites: the source-row
+     * button that opens the favorites list, and the
+     * heart on the player that adds/removes the
+     * current track. */
+    private ImageButton srcFavBtn;
+    private ImageButton favHeartBtn;
     private ImageButton syncBtn;
     private ImageButton sortBtn;
     private TextView statusView;
@@ -188,6 +194,19 @@ public class NativeMusicPageView extends FrameLayout {
     private boolean lastListenerEnabled;
     private String lastSource = "local";
     private String lastTitle = "";
+    /** (v1.10.74 round 11) Last artist / duration for
+     * the heart, and the last heart state, so the 1 s
+     * poll only re-styles the heart when it changed. */
+    private String lastArtist = "";
+    private long lastDurationMs;
+    private boolean lastHeartFav;
+    private boolean lastHeartHasTrack;
+    /** (v1.10.74 round 11) Favorites list view: the
+     * queue shows the hearted songs instead of the
+     * active source's list. A list mode, not a source
+     * — the player and the source buttons are
+     * untouched by it. */
+    private boolean favView;
 
     // Progress anchor (the page's linkAnchorPos /
     // linkAnchorTime / linkSpeed): the position the last
@@ -266,6 +285,10 @@ public class NativeMusicPageView extends FrameLayout {
                 findViewById(R.id.musicSrcPhoneBtn);
         srcSyncedBtn = (ImageButton)
                 findViewById(R.id.musicSrcSyncedBtn);
+        srcFavBtn = (ImageButton)
+                findViewById(R.id.musicSrcFavBtn);
+        favHeartBtn = (ImageButton)
+                findViewById(R.id.musicFavHeartBtn);
         syncBtn = (ImageButton) findViewById(R.id.musicSyncBtn);
         sortBtn = (ImageButton) findViewById(R.id.musicSortBtn);
         statusView = (TextView) findViewById(R.id.musicStatus);
@@ -532,6 +555,7 @@ public class NativeMusicPageView extends FrameLayout {
             @Override
             public void onClick(View v) {
                 PlayerRouter.setPlayerSource(activity, "local");
+                setFavView(false);
                 clearSearch();
             }
         });
@@ -540,6 +564,7 @@ public class NativeMusicPageView extends FrameLayout {
             public void onClick(View v) {
                 if (!v.isEnabled()) return;
                 PlayerRouter.setPlayerSource(activity, "carlink");
+                setFavView(false);
                 clearSearch();
             }
         });
@@ -547,7 +572,35 @@ public class NativeMusicPageView extends FrameLayout {
             @Override
             public void onClick(View v) {
                 PlayerRouter.setPlayerSource(activity, "synced");
+                setFavView(false);
                 clearSearch();
+            }
+        });
+        // (v1.10.74 round 11) Favorites: toggle the
+        // favorites list view (a list mode, not a
+        // source — the player keeps playing).
+        srcFavBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setFavView(!favView);
+                clearSearch();
+            }
+        });
+        // (v1.10.74 round 11) Heart: add/remove the
+        // current track. A tap with no track does
+        // nothing; the poll restyles it when the
+        // track changes.
+        favHeartBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (lastTitle == null || lastTitle.isEmpty()) {
+                    return;
+                }
+                boolean added = MusicFavorites.toggleFavorite(
+                        getContext(), lastTitle, lastArtist,
+                        lastDurationMs);
+                styleHeartButton(added, true);
+                if (favView) updateQueueHeader();
             }
         });
         syncBtn.setOnClickListener(new OnClickListener() {
@@ -924,6 +977,8 @@ public class NativeMusicPageView extends FrameLayout {
         lastListenerEnabled = listenerEnabled;
         lastSource = source;
         lastTitle = title;
+        lastArtist = artist;
+        lastDurationMs = durationMs;
 
         // Seek-bar transparency from Settings (default
         // 30%): the same slider drives the native mini
@@ -954,6 +1009,21 @@ public class NativeMusicPageView extends FrameLayout {
                 connected);
         styleSourceButton(srcSyncedBtn,
                 "synced".equals(prefSource), true);
+        // (v1.10.74 round 11) Favorites button: active
+        // while the favorites list is shown.
+        styleSourceButton(srcFavBtn, favView, true);
+        // (v1.10.74 round 11) Heart: filled white when
+        // the current track is a favorite, outline
+        // otherwise; dim with no track. Restyled only
+        // on a real change, like the title text.
+        boolean hasTrack = title != null && !title.isEmpty();
+        boolean fav = hasTrack && MusicFavorites.isFavorite(
+                getContext(), title, artist, durationMs);
+        if (fav != lastHeartFav || hasTrack != lastHeartHasTrack) {
+            lastHeartFav = fav;
+            lastHeartHasTrack = hasTrack;
+            styleHeartButton(fav, hasTrack);
+        }
         // Sync button: needs the phone, disabled while a
         // sync runs (the page's getSyncProgress check).
         boolean syncRunning = false;
@@ -974,7 +1044,11 @@ public class NativeMusicPageView extends FrameLayout {
                 : (connected ? 0xFFFFFFFF : 0xFF94A3B8));
         // Sort: per source (local / synced); the phone
         // order is untouched, so the button is off there.
-        boolean sortable = MusicSort.appliesToSource(prefSource);
+        // (v1.10.74 round 11) Off in the favorites view
+        // too — favorites keep their own newest-first
+        // order.
+        boolean sortable = MusicSort.appliesToSource(prefSource)
+                && !favView;
         sortBtn.setEnabled(sortable);
         sortBtn.setAlpha(sortable ? 1f : 0.35f);
 
@@ -1118,6 +1192,23 @@ public class NativeMusicPageView extends FrameLayout {
         String q = searchInput == null ? ""
                 : searchInput.getText().toString().trim();
         boolean searching = !q.isEmpty();
+        // (v1.10.74 round 11) Favorites view: its own
+        // header and empty text — the counts still come
+        // from the list.
+        if (favView) {
+            queueHead.setText("علاقه‌مندی‌ها "
+                    + NativeMusicFormat.queueCountText(loaded,
+                            total, shown, searching));
+            if (shown == 0) {
+                queueEmpty.setText(
+                        NativeMusicFormat.favEmptyMessage(
+                                searching));
+                queueEmpty.setVisibility(VISIBLE);
+            } else {
+                queueEmpty.setVisibility(GONE);
+            }
+            return;
+        }
         queueHead.setText("لیست پخش "
                 + NativeMusicFormat.queueCountText(loaded, total,
                         shown, searching));
@@ -1130,6 +1221,35 @@ public class NativeMusicPageView extends FrameLayout {
         } else {
             queueEmpty.setVisibility(GONE);
         }
+    }
+
+    /** (v1.10.74 round 11) Favorites list view on/off:
+     * the queue list switches to the favorites JSON
+     * (or back to the active source's list), the fav
+     * button's active state follows, and the header
+     * refreshes. The player and the source are
+     * untouched — this is a list mode, not a source. */
+    private void setFavView(boolean on) {
+        if (favView == on) return;
+        favView = on;
+        MusicQueueNativeList list =
+                activity.getMusicQueueNativeList();
+        if (list != null) list.setFavoritesMode(on);
+        styleSourceButton(srcFavBtn, on, true);
+        updateQueueHeader();
+    }
+
+    /** (v1.10.74 round 11) Heart look: filled white
+     * when the current track is a favorite, outline
+     * otherwise; dim with no track. */
+    private void styleHeartButton(boolean favorited,
+                                  boolean hasTrack) {
+        favHeartBtn.setImageResource(favorited
+                ? R.drawable.ic_heart_filled
+                : R.drawable.ic_heart);
+        favHeartBtn.setColorFilter(favorited
+                ? 0xFFFFFFFF : 0xFF94A3B8);
+        favHeartBtn.setAlpha(hasTrack ? 1f : 0.35f);
     }
 
     private void styleSourceButton(ImageButton btn,

@@ -1452,6 +1452,49 @@ public final class LocalPlayer {
         }
     }
 
+    /** (v1.10.74 round 11) The device-library track
+     * whose title/artist/duration match a favorite
+     * (null when the song is not on the device). The
+     * identity has no size, so the same song in the
+     * sync folder counts as the same favorite. */
+    public Track localTrackByIdentity(String title,
+                                      String artist,
+                                      long durationMs) {
+        ensureScanned();
+        String id = MusicFavorites.identity(title, artist,
+                durationMs);
+        synchronized (LOCK) {
+            for (Track t : tracks) {
+                if (t != null && id.equals(
+                        MusicFavorites.identity(t.title,
+                                t.artist, t.durationMs))) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** (v1.10.74 round 11) The synced-folder track
+     * matching a favorite (null when not synced). */
+    public Track syncedTrackByIdentity(String title,
+                                       String artist,
+                                       long durationMs) {
+        ensureSyncedScanned();
+        String id = MusicFavorites.identity(title, artist,
+                durationMs);
+        synchronized (LOCK) {
+            for (Track t : syncedTracks) {
+                if (t != null && id.equals(
+                        MusicFavorites.identity(t.title,
+                                t.artist, t.durationMs))) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
     /** The last playback failure, as a short Persian message
      * for the music page ("" = none). */
     public String lastError() {

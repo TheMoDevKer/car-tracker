@@ -10,6 +10,9 @@ import android.view.KeyEvent;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import org.json.JSONObject;
 
@@ -157,6 +160,173 @@ public final class PlayerRouter {
                     .apply();
         } catch (Exception ignored) {
         }
+    }
+
+    /** (v1.10.74 round 11) Phone just connected: stop
+     * the head unit's own music once — the local/synced
+     * player when it is playing, and the factory player
+     * when it genuinely is. Edge-triggered only (the
+     * caller tracks the last link state); the user can
+     * press play again and local/synced resumes. */
+    public static void pauseLocalOnPhoneConnect(Context ctx) {
+        try {
+            LocalPlayer lp = LocalPlayer.get(ctx);
+            if (lp.isPlaying()) lp.pause();
+        } catch (Exception ignored) {
+        }
+        pauseFactoryIfPlaying();
+        try {
+            TrackerLog.log(ctx, "PlayerRouter: phone "
+                    + "connected — local playback paused");
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** (v1.10.74 round 11) The favorites list as a queue
+     * page: one row per hearted song (newest first),
+     * ids are favorite ids (the [-2^32, -2^31-1] range,
+     * never a real track id). Art comes from wherever
+     * the song lives: the synced copy first, then the
+     * device copy, then the phone's (only while
+     * connected). The page version is the favorites
+     * version, so a heart toggle re-renders the list. */
+    public static String favoritesQueueJson(Context ctx) {
+        List<MusicFavorites.Entry> favs =
+                MusicFavorites.load(ctx);
+        LocalPlayer lp = LocalPlayer.get(ctx);
+        CarLinkServer s = CarLinkService.getServer();
+        boolean phoneConnected = s != null && s.isConnected();
+        List<QueueCodec.Item> items =
+                new ArrayList<QueueCodec.Item>();
+        Map<Long, Integer> artVersions =
+                new HashMap<Long, Integer>();
+        for (MusicFavorites.Entry e : favs) {
+            if (e == null) continue;
+            long favId = MusicFavorites.favIdFor(e.identity);
+            items.add(new QueueCodec.Item(favId, e.title,
+                    e.artist, e.durationMs));
+            int av = 0;
+            LocalPlayer.Track st = lp.syncedTrackByIdentity(
+                    e.title, e.artist, e.durationMs);
+            if (st != null) {
+                av = TrackArt.hasCached(ctx, "s:" + st.key)
+                        ? 1 : 0;
+            } else {
+                LocalPlayer.Track lt =
+                        lp.localTrackByIdentity(e.title,
+                                e.artist, e.durationMs);
+                if (lt != null) {
+                    av = TrackArt.hasCached(ctx,
+                            "d:" + lt.id) ? 1 : 0;
+                } else if (phoneConnected) {
+                    long pid = s.findQueueItemByIdentity(
+                            e.title, e.artist, e.durationMs);
+                    if (pid >= 0 && s.hasQueueArt(pid)) {
+                        av = 1;
+                    }
+                }
+            }
+            artVersions.put(favId, av);
+        }
+        long activeId = -1;
+        try {
+            State cur = snapshot(ctx);
+            if (cur.hasTrack() && MusicFavorites.isFavorite(
+                    ctx, cur.title, cur.artist,
+                    cur.durationMs)) {
+                activeId = MusicFavorites.favIdFor(
+                        MusicFavorites.identity(cur.title,
+                                cur.artist, cur.durationMs));
+            }
+        } catch (Exception ignored) {
+        }
+        return QueueCodec.buildPageJson(
+                MusicFavorites.version(ctx), 0, activeId,
+                items, artVersions);
+    }
+
+    /** (v1.10.74 round 11) Play a favorite: resolve
+     * where the song lives — synced copy first, then
+     * device, then phone (only while connected) — and
+     * switch the source to that copy. No copy anywhere
+     * is a status-line error, never a silent tap. */
+    public static void playFavoriteItem(Context ctx,
+                                        long favId) {
+        MusicFavorites.Entry e = MusicFavorites.findByFavId(
+                MusicFavorites.load(ctx), favId);
+        if (e == null) return;
+        LocalPlayer lp = LocalPlayer.get(ctx);
+        LocalPlayer.Track st = lp.syncedTrackByIdentity(
+                e.title, e.artist, e.durationMs);
+        if (st != null) {
+            TrackerLog.log(ctx, "PlayerRouter: favorite id="
+                    + favId + " -> sync folder");
+            setPlayerSource(ctx, PlayerSource.SYNCED);
+            pauseFactoryIfPlaying();
+            lp.playSyncedTrack(st.id);
+            return;
+        }
+        LocalPlayer.Track lt = lp.localTrackByIdentity(
+                e.title, e.artist, e.durationMs);
+        if (lt != null) {
+            TrackerLog.log(ctx, "PlayerRouter: favorite id="
+                    + favId + " -> device library");
+            setPlayerSource(ctx, PlayerSource.LOCAL);
+            pauseFactoryIfPlaying();
+            lp.playTrack(lt.id);
+            return;
+        }
+        CarLinkServer s = CarLinkService.getServer();
+        if (s != null && s.isConnected()) {
+            long pid = s.findQueueItemByIdentity(e.title,
+                    e.artist, e.durationMs);
+            if (pid >= 0) {
+                TrackerLog.log(ctx, "PlayerRouter: favorite "
+                        + "id=" + favId + " -> phone");
+                setPlayerSource(ctx, PlayerSource.CARLINK);
+                s.sendQueuePlay(pid);
+                return;
+            }
+        }
+        TrackerLog.log(ctx, "PlayerRouter: favorite id="
+                + favId + " not available anywhere");
+        lp.noteRouteError("این آهنگ در دسترس نیست");
+    }
+
+    /** (v1.10.74 round 11) Cover art for a favorite
+     * row: the synced copy first, then the device copy,
+     * then the phone's (only while connected). */
+    public static Bitmap favoriteArtBitmap(Context ctx,
+                                           long favId) {
+        MusicFavorites.Entry e = MusicFavorites.findByFavId(
+                MusicFavorites.load(ctx), favId);
+        if (e == null) return null;
+        LocalPlayer lp = LocalPlayer.get(ctx);
+        LocalPlayer.Track st = lp.syncedTrackByIdentity(
+                e.title, e.artist, e.durationMs);
+        if (st != null) {
+            return TrackArt.cachedBitmap(ctx, "s:" + st.key);
+        }
+        LocalPlayer.Track lt = lp.localTrackByIdentity(
+                e.title, e.artist, e.durationMs);
+        if (lt != null) {
+            return TrackArt.cachedBitmap(ctx, "d:" + lt.id);
+        }
+        CarLinkServer s = CarLinkService.getServer();
+        if (s != null && s.isConnected()) {
+            long pid = s.findQueueItemByIdentity(e.title,
+                    e.artist, e.durationMs);
+            if (pid >= 0) {
+                String b64 = s.getQueueArtBase64(pid);
+                if (b64 == null || b64.isEmpty()) return null;
+                byte[] bytes = android.util.Base64.decode(
+                        b64, android.util.Base64.NO_WRAP);
+                if (bytes.length == 0) return null;
+                return BitmapFactory.decodeByteArray(bytes, 0,
+                        bytes.length);
+            }
+        }
+        return null;
     }
 
     /** The source that actually plays right now: the phone
@@ -739,6 +909,12 @@ public final class PlayerRouter {
      * item has no art. Call off the UI thread. */
     public static Bitmap queueArtBitmap(Context ctx, long id) {
         try {
+            // (v1.10.74 round 11) Favorite rows (the
+            // [-2^32, -2^31-1] range) resolve their art
+            // from wherever the song lives.
+            if (MusicFavorites.isFavId(id)) {
+                return favoriteArtBitmap(ctx, id);
+            }
             CarLinkServer s = CarLinkService.getServer();
             String eff = activeSource(ctx);
             applyActiveList(ctx);
@@ -783,6 +959,13 @@ public final class PlayerRouter {
      * that is not in the library falls through to the
      * factory session exactly as before. */
     public static void playQueueItem(Context ctx, long id) {
+        // (v1.10.74 round 11) Favorite rows play from
+        // wherever the song lives (synced -> device ->
+        // phone), switching the source to that copy.
+        if (MusicFavorites.isFavId(id)) {
+            playFavoriteItem(ctx, id);
+            return;
+        }
         CarLinkServer s = CarLinkService.getServer();
         String eff = activeSource(ctx);
         applyActiveList(ctx);

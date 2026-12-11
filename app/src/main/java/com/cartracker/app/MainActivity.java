@@ -520,6 +520,10 @@ public class MainActivity extends Activity {
      * opaque pill, no re-render on credentials. */
     private int miniArtVersion = -1;
     private String miniArtSource = "";
+    /** (v1.10.74 round 11) Last phone-link state seen
+     * by the island tick — the connect edge (false ->
+     * true) pauses local/synced playback once. */
+    private boolean miniLastPhoneConnected;
     private long miniAnchorPos;
     private long miniAnchorTime;
     private long miniLastRawPos = -1;
@@ -3406,6 +3410,18 @@ public class MainActivity extends Activity {
     private void updateMiniPlayer() {
         if (miniIsland == null || miniSeekBar == null) return;
         PlayerRouter.State st = PlayerRouter.snapshot(this);
+        // (v1.10.74 round 11) Phone just connected
+        // (false -> true): stop the head unit's own
+        // music once, so the phone link takes over the
+        // speakers. The user can press play again and
+        // local/synced resumes. Runs before the
+        // island-visibility returns below, so it fires
+        // even while the music page has the island
+        // hidden.
+        if (st.connected && !miniLastPhoneConnected) {
+            PlayerRouter.pauseLocalOnPhoneConnect(this);
+        }
+        miniLastPhoneConnected = st.connected;
         // (v1.10.36) incoming call first, BEFORE the
         // miniPlayerVisible return below: the music page hides
         // the island, and the old code only swapped the title

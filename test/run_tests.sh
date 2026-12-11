@@ -77,6 +77,7 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     app/src/main/java/com/cartracker/app/DrivePanelFormat.java \
     app/src/main/java/com/cartracker/app/LightDanceLevels.java \
     app/src/main/java/com/cartracker/app/MusicSort.java \
+    app/src/main/java/com/cartracker/app/MusicFavorites.java \
     app/src/main/java/com/cartracker/app/ParsedQueueCache.java \
     app/src/main/java/com/cartracker/app/DanceLevelFormatter.java \
     app/src/main/java/com/cartracker/app/MusicActiveCache.java \
@@ -144,6 +145,8 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/DrivePanelTest.java \
     test/PanelBudgetTest.java \
     test/MusicSortTest.java \
+    test/MusicFavoritesTest.java \
+    test/FavGuardTest.java \
     test/DancePerfTest.java \
     test/NativeMusicTest.java \
     test/CoverBgBlurTest.java \
@@ -235,6 +238,8 @@ java -cp out/test-classes PanelBudgetTest
 # android.jar too (the pure sort helpers under test never
 # call an Android API).
 java -cp "out/test-classes:$SDK/platforms/android-34/android.jar" MusicSortTest
+java -cp "out/test-classes:$SDK/platforms/android-34/android.jar" MusicFavoritesTest
+java -cp out/test-classes FavGuardTest
 java -cp out/test-classes DancePerfTest
 java -cp out/test-classes NativeMusicTest
 java -cp out/test-classes CoverBgBlurTest
