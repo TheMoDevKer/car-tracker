@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Navigation arrow, DARK variant (v1.10.74 round 15):
+     same Material glyph as ic_navigate, but filled dark
+     #0F172A like the other map chrome icons. ic_navigate
+     itself is white — correct on the route-preview Start
+     button's dark blue background, but invisible on the
+     routing button's WHITE background (round 14 put the
+     white glyph on a white button, so the button looked
+     empty on the device). Use this one for white buttons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M12,2L4.5,20.29l0.71,0.71L12,18l6.79,3-0.71,0.71z" />
+</vector>

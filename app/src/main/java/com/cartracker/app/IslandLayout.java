@@ -52,8 +52,28 @@ public final class IslandLayout {
      * 189 dp on the head unit instead of 199 dp, a 16 dp
      * gap instead of a 6 dp touch. */
     public static final int ISLAND_TICKER_MIN_ROUTE_DP = 90;
+    /** (v1.10.74 round 15) Absolute ticker floor for the
+     * auto-shrink feedback loop: below 48 dp the scrolling
+     * title is unreadable. The island's minimum width then
+     * is the fixed part (79 dp with cover) + 48 = 127 dp —
+     * below any real search-slot edge (0.30 of the
+     * narrowest screen is ~200 dp), so the loop can always
+     * converge. */
+    public static final int ISLAND_TICKER_FLOOR_DP = 48;
     /** Free margin kept between the island and the map edges. */
     public static final int ISLAND_EDGE_MARGIN_DP = 8;
+
+    /** (v1.10.74 round 15) Extra shrink (dp, rounded up)
+     * for a measured overlap: how much the ticker must
+     * narrow so the island's right edge pulls back to the
+     * bound. 0 when the island already fits. Pure — JVM
+     * tested (IslandLayoutTest). */
+    public static int tickerShrinkDpForOverlap(int islandRightPx,
+            int boundPx, float density) {
+        if (boundPx <= 0 || islandRightPx <= boundPx) return 0;
+        return (int) Math.ceil(
+                (islandRightPx - boundPx) / density);
+    }
 
     public static int dpToPx(float density, int dp) {
         return (int) (dp * density + 0.5f);

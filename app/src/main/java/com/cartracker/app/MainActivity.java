@@ -377,6 +377,17 @@ public class MainActivity extends Activity {
     private RoutePanelView routePanel;
     private RouteSession routeSession;
     private boolean routeIslandOverride = false;
+    /** (v1.10.74 round 15) Extra ticker shrink (dp) the
+     * auto-shrink feedback loop has applied on top of the
+     * formula cap, so the island never overlaps the search
+     * slot. Grows monotonically while the route flow is open
+     * (the formula under-measures the real pill width — the
+     * device screenshot proved it); reset on close. */
+    private int islandTickerShrinkDp = 0;
+    /** (v1.10.74 round 15) Retries used for the one-shot
+     * post that re-reads the search-slot edge after the
+     * panel's first layout pass (see applyIslandPosition). */
+    private int slotBoundRetries = 0;
     /** (v1.10.65) The native sync dialog (at most one at
      * a time). */
     private NativeSyncDialog nativeSyncDialog;
@@ -1638,6 +1649,11 @@ public class MainActivity extends Activity {
      * its fracs on next layout). */
     private void onRouteFlowActive(boolean active) {
         routeIslandOverride = active;
+        // (v1.10.74 round 15) Fresh auto-shrink state for
+        // each route flow: the feedback correction belongs
+        // to the layout it was measured on.
+        islandTickerShrinkDp = 0;
+        slotBoundRetries = 0;
         if (active) {
             setPanelMenuOpen(false);
             setIslandMapFracs(0.1, 0.3);
@@ -2845,6 +2861,28 @@ public class MainActivity extends Activity {
      * shrunk in driving mode so the whole island fits inside
      * the map — at the default width the island is wider than
      * the driving map and spills onto the drive panel. */
+    /** (v1.10.74 round 15) The island's right-edge bound in
+     * the island parent's coordinates: the search slot's
+     * MEASURED left edge (search box in SELECT/PICK, nav bar
+     * in NAV) minus an 8 dp gap — or -1 when no slot is
+     * visible/laid out yet. The panel has 8 dp margins and
+     * its width is not always the screen width, so the old
+     * assumed 0.30 fraction was wrong (in RTL the search
+     * box even started at 0.22). Measuring the real slot is
+     * what makes the shrink automatic. */
+    private int searchSlotBoundPx() {
+        if (!routeIslandOverride || routePanel == null
+                || miniIsland == null) return -1;
+        int slotLeft = routePanel.searchSlotLeftOnScreen();
+        if (slotLeft < 0) return -1;
+        View parent = (View) miniIsland.getParent();
+        if (parent == null) return -1;
+        int[] loc = new int[2];
+        parent.getLocationOnScreen(loc);
+        float d = getResources().getDisplayMetrics().density;
+        return slotLeft - loc[0] - Math.round(8 * d);
+    }
+
     private int tickerWidthDp() {
         if (miniIsland == null) return MINI_TICKER_WIDTH_DP;
         View parent = (View) miniIsland.getParent();
@@ -2853,6 +2891,13 @@ public class MainActivity extends Activity {
         }
         int parentW = parent.getWidth();
         int mapRight = (int) Math.round(miniIslandMapRightFrac * parentW);
+        // (v1.10.74 round 15) The measured search-slot edge
+        // replaces the assumed 0.30 fraction when it is
+        // available (see searchSlotBoundPx).
+        if (routeIslandOverride) {
+            int bound = searchSlotBoundPx();
+            if (bound > 0) mapRight = Math.min(mapRight, bound);
+        }
         if (mapRight >= parentW) return MINI_TICKER_WIDTH_DP;
         float density = getResources().getDisplayMetrics().density;
         boolean coverVisible = miniIslandCover != null
@@ -2865,8 +2910,19 @@ public class MainActivity extends Activity {
         int minTicker = routeIslandOverride
                 ? IslandLayout.ISLAND_TICKER_MIN_ROUTE_DP
                 : IslandLayout.ISLAND_TICKER_MIN_DP;
-        return IslandLayout.tickerWidthDpForMap(density, mapRight,
+        int t = IslandLayout.tickerWidthDpForMap(density, mapRight,
                 coverVisible, minTicker);
+        // (v1.10.74 round 15) The feedback loop's extra
+        // shrink (see applyIslandPosition): the formula cap
+        // alone under-measures the real pill, so the measured
+        // overlap keeps shrinking the ticker until the pill
+        // fits — down to the 48 dp floor, below which the
+        // scrolling title is unreadable.
+        if (routeIslandOverride) {
+            t = Math.max(IslandLayout.ISLAND_TICKER_FLOOR_DP,
+                    t - islandTickerShrinkDp);
+        }
+        return t;
     }
 
     /** (v1.10.74 round 14) Compact island for the route flow:
@@ -3481,6 +3537,53 @@ public class MainActivity extends Activity {
         // width guard keeps this from looping.
         layoutTickerWrap(miniIslandTitle, miniIslandTitleWrap);
         layoutTickerWrap(miniIslandArtist, miniIslandArtistWrap);
+        // (v1.10.74 round 15) Auto-shrink feedback: the
+        // formula cap under-measures the real pill (the
+        // device screenshot showed it overlapping the search
+        // box even at the 90 dp route floor). Measure the
+        // real right edge against the search slot's real
+        // left edge; if it passes the bound, grow the
+        // shrink by the excess and re-apply the wraps —
+        // the island's layout listener re-runs this method,
+        // so it converges in a pass or two. Monotonic (never
+        // un-shrinks) while the route flow is open, so it
+        // cannot oscillate; the ticker floor bounds it.
+        if (routeIslandOverride) {
+            int bound = searchSlotBoundPx();
+            if (bound > 0) {
+                slotBoundRetries = 0;
+                int islandRight = miniIsland.getLeft()
+                        + miniIsland.getWidth();
+                float d = getResources().getDisplayMetrics()
+                        .density;
+                int extra = IslandLayout
+                        .tickerShrinkDpForOverlap(
+                                islandRight, bound, d);
+                if (extra > 0
+                        && tickerWidthDp() - extra
+                                >= IslandLayout
+                                        .ISLAND_TICKER_FLOOR_DP) {
+                    islandTickerShrinkDp += extra;
+                    layoutTickerWrap(miniIslandTitle,
+                            miniIslandTitleWrap);
+                    layoutTickerWrap(miniIslandArtist,
+                            miniIslandArtistWrap);
+                }
+            } else if (routePanel != null && slotBoundRetries < 2) {
+                // The panel is open but the slot is not laid
+                // out yet (first frame): retry after the
+                // layout pass, when the slot has a position.
+                slotBoundRetries++;
+                miniIsland.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (routeIslandOverride) {
+                            applyIslandPosition();
+                        }
+                    }
+                });
+            }
+        }
         int left = IslandLayout.islandLeftPx(parentW, islandW,
                 miniIslandCenterFrac, miniIslandMapRightFrac);
         // (v1.10.74 fix 2, native-map branch) report the

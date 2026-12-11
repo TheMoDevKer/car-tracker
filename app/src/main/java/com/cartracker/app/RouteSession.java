@@ -393,8 +393,20 @@ public class RouteSession implements RoutePanelView.Listener,
             panel.hideResults();
             return;
         }
+        showSavedList();
+    }
+
+    /** (v1.10.74 round 15) Refresh the saved list
+     * (home/work/custom) in the results dropdown. */
+    private void showSavedList() {
         panel.setSavedList(SavedPlaces.custom(ctx),
                 SavedPlaces.home(ctx), SavedPlaces.work(ctx));
+    }
+
+    @Override
+    public void onAddCustomTap() {
+        panel.setMode(RoutePanelView.Mode.PICK_CUSTOM);
+        panel.setHint("روی نقشه بزن تا نقطه ثبت شود");
     }
 
     @Override
@@ -414,15 +426,31 @@ public class RouteSession implements RoutePanelView.Listener,
             SavedPlaces.setWork(ctx, pickLat, pickLon);
             Toast.makeText(ctx, "محل کار ثبت شد",
                     Toast.LENGTH_SHORT).show();
+        } else if (m == RoutePanelView.Mode.PICK_CUSTOM) {
+            // (v1.10.74 round 15) Empty name -> "نقطه"
+            // (SavedPlaces.addCustom defaults it).
+            SavedPlaces.addCustom(ctx, panel.pickNameText(),
+                    pickLat, pickLon);
+            Toast.makeText(ctx, "مکان ذخیره شد",
+                    Toast.LENGTH_SHORT).show();
         }
         map.clearDestPin();
         panel.setMode(RoutePanelView.Mode.SELECT);
+        if (m == RoutePanelView.Mode.PICK_CUSTOM) {
+            // Back to the saved list, so the new point is
+            // visible in the menu right away.
+            showSavedList();
+        }
     }
 
     @Override
     public void onCancelPick() {
+        RoutePanelView.Mode m = panel.getMode();
         map.clearDestPin();
         panel.setMode(RoutePanelView.Mode.SELECT);
+        if (m == RoutePanelView.Mode.PICK_CUSTOM) {
+            showSavedList();
+        }
     }
 
     @Override
@@ -458,6 +486,16 @@ public class RouteSession implements RoutePanelView.Listener,
                     m == RoutePanelView.Mode.PICK_HOME
                             ? "خانه" : "محل کار",
                     name);
+            return;
+        }
+        if (m == RoutePanelView.Mode.PICK_CUSTOM) {
+            // (v1.10.74 round 15) New named place: drop the
+            // pin, then the confirm card offers a name field
+            // (prefilled with the nearest place name).
+            pickLat = lat;
+            pickLon = lon;
+            map.setDestPin(lat, lon);
+            panel.setPickConfirmCustom(nearestPlaceName(lat, lon));
             return;
         }
         if (m == RoutePanelView.Mode.SELECT) {

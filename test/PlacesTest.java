@@ -75,6 +75,25 @@ public class PlacesTest {
                 roads.search("پمپ بنزین", 5);
         check(!fuel.isEmpty() && "poi".equals(fuel.get(0).type),
                 "search پمپ بنزین finds a POI");
+        // (v1.10.74 round 15) Street-level names: alleys
+        // and side streets are searchable now (the Kerman
+        // graph already had them — only the index lacked
+        // them). A Kerman street query finds a street.
+        java.util.List<Places.Place> st =
+                roads.search("خیابان رضوان", 5);
+        check(!st.isEmpty() && "street".equals(st.get(0).type),
+                "search خیابان رضوان finds a street: "
+                + (st.isEmpty() ? "-" : st.get(0).name));
+        // On an exact-name tie the specific place wins over
+        // a street: a service way named "پمپ بنزین" must not
+        // outrank the fuel stations of that name.
+        Places tie = Places.parse(
+                "[{\"n\":\"الف\",\"e\":\"\",\"p\":\"street\",\"lat\":30.0,\"lon\":57.0},"
+                + "{\"n\":\"الف\",\"e\":\"\",\"p\":\"poi\",\"lat\":30.0,\"lon\":57.0}]");
+        java.util.List<Places.Place> tr = tie.search("الف", 5);
+        check(tr.size() == 2 && "poi".equals(tr.get(0).type),
+                "POI outranks street on a tie, got "
+                + (tr.isEmpty() ? "-" : tr.get(0).type));
         // Merge: roads become searchable through the city list,
         // but nearest() still names settlements (trip cards).
         p.merge(roads);

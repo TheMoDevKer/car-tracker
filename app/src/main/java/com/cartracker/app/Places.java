@@ -64,7 +64,14 @@ public final class Places {
      * naming settlements even after road/POI names merge in. */
     private int cityCount;
 
-    /** Type rank for search: cities first, then roads, then POIs. */
+    /** Type rank for search: cities first, then roads, then
+     * POIs, then streets. (round 15) Streets rank last:
+     * a street is a stretch (its entry point is a segment
+     * centre), so on an exact-name tie the specific place
+     * wins — a service way named "پمپ بنزین" must not
+     * outrank the fuel stations of that name. Street-name
+     * queries still find streets first: no road or POI
+     * shares their name at the same tier. */
     private static int typeRank(String type) {
         if ("city".equals(type)) return 0;
         if ("town".equals(type)) return 1;
@@ -72,7 +79,8 @@ public final class Places {
         if ("hamlet".equals(type)) return 3;
         if ("road".equals(type)) return 4;
         if ("poi".equals(type)) return 5;
-        return 6;
+        if ("street".equals(type)) return 6;
+        return 7;
     }
 
     /** Merge another list (roads + POIs) into this one. The

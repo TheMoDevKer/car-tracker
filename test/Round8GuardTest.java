@@ -199,8 +199,11 @@ public class Round8GuardTest {
                 "tab arrow sits at the bottom of the map");
         check(container.contains("routeBtn.setOnClickListener"),
                 "routing button has a click handler");
-        check(container.contains("R.drawable.ic_navigate"),
-                "routing button uses the navigate icon");
+        check(container.contains("R.drawable.ic_navigate_dark"),
+                "routing button uses the DARK navigate icon");
+        check(!container.contains(
+                        "setImageResource(R.drawable.ic_navigate)"),
+                "routing button does not use the white icon");
         check(container.contains(
                         "listener.onRouteRequested()"),
                 "routing button opens the route panel");

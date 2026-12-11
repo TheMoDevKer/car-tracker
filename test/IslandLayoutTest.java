@@ -235,6 +235,38 @@ public class IslandLayoutTest {
         check(180 < 205,
                 "compact expanded island fits the route map");
 
+        // (v1.10.74 round 15) Auto-shrink feedback: the
+        // formula cap under-measures the real pill, so the
+        // measured overlap shrinks the ticker by the excess.
+        // Head unit, density 1.5: the pill ends at 282 px
+        // but the search slot really starts at 260 px (the
+        // panel is narrower than the screen) — 22 px =
+        // 15 dp of overlap, so the ticker shrinks 15 dp.
+        checkEq(IslandLayout.tickerShrinkDpForOverlap(
+                282, 260, density), 15,
+                "22 px overlap at density 1.5 shrinks 15 dp");
+        checkEq(IslandLayout.tickerShrinkDpForOverlap(
+                282, 282, density), 0,
+                "no overlap when the pill ends at the bound");
+        checkEq(IslandLayout.tickerShrinkDpForOverlap(
+                200, 282, density), 0,
+                "no shrink when the pill fits");
+        checkEq(IslandLayout.tickerShrinkDpForOverlap(
+                282, -1, density), 0,
+                "no shrink when the bound is unavailable");
+        // Rounding up: 1 px over at density 1.5 is 1 dp.
+        checkEq(IslandLayout.tickerShrinkDpForOverlap(
+                283, 282, density), 1,
+                "1 px over still shrinks a whole dp");
+        // The floor: with cover the island is 79 dp fixed +
+        // 48 dp ticker = 127 dp minimum — below any real
+        // slot edge (0.30 of the narrowest screen ~200 dp),
+        // so the loop can always converge.
+        checkEq(IslandLayout.ISLAND_TICKER_FLOOR_DP, 48,
+                "ticker floor is 48 dp");
+        check(79 + IslandLayout.ISLAND_TICKER_FLOOR_DP < 200,
+                "minimum island fits any real search slot");
+
         System.out.println("IslandLayoutTest OK (" + checks + " checks)");
     }
 }

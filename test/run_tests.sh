@@ -1332,6 +1332,40 @@ grep -q "host.downloadGraph(BACKBONE_FILE);" \
 grep -q "roadnames.json" \
     app/src/main/java/com/cartracker/app/RouteSession.java \
     || { echo "FAIL: session must load roadnames.json"; exit 1; }
+# (v1.10.74 round 15) The routing button's icon must be the
+# DARK navigate glyph (the white one was invisible on the
+# white button); the results list must not resurrect stale
+# rows over an empty search box; the top row + dropdown must
+# be LTR so the icons are not hidden behind the island; the
+# saved list must offer adding a named place; and the island
+# must measure the search slot's real edge to auto-shrink.
+grep -q "ic_navigate_dark" \
+    app/src/main/java/com/cartracker/app/NativeMapContainer.java \
+    || { echo "FAIL: routing button must use the dark navigate icon"; exit 1; }
+grep -q "topRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);" \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    || { echo "FAIL: route panel top row must be LTR"; exit 1; }
+grep -q "resultsRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);" \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    || { echo "FAIL: results dropdown must be LTR"; exit 1; }
+grep -q "Drop the stale rows too" \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    || { echo "FAIL: stale search rows must be cleared on leaving SELECT"; exit 1; }
+grep -q "searchEdit.getText().toString().trim()" \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    || { echo "FAIL: results list must need a typed query"; exit 1; }
+grep -q "onAddCustomTap" \
+    app/src/main/java/com/cartracker/app/RouteSession.java \
+    || { echo "FAIL: saved list must offer adding a place"; exit 1; }
+grep -q "searchSlotLeftOnScreen" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: island must measure the search slot edge"; exit 1; }
+grep -q "tickerShrinkDpForOverlap" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: island auto-shrink feedback missing"; exit 1; }
+grep -q '"street"' \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    || { echo "FAIL: street results need the خیابان subtitle"; exit 1; }
 # (v1.10.74 round 12 fix) The panel is built with a null
 # listener in onCreate (the session attaches in
 # setupLiveMap) and its constructor calls setMode(HIDDEN),

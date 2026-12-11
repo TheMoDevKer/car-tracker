@@ -50,7 +50,11 @@ import java.util.List;
  */
 public class RoutePanelView extends FrameLayout {
 
-    public enum Mode { HIDDEN, SELECT, PICK_HOME, PICK_WORK, PREVIEW, NAV }
+    // (round 15) PICK_CUSTOM: saving a new named place from
+    // the saved list — pick the point on the map, then name
+    // it in the confirm card.
+    public enum Mode { HIDDEN, SELECT, PICK_HOME, PICK_WORK,
+        PICK_CUSTOM, PREVIEW, NAV }
 
     public interface Listener {
         void onSearchQuery(String q);
@@ -61,6 +65,7 @@ public class RoutePanelView extends FrameLayout {
         void onWorkHold();
         void onListTap();
         void onSavedTap(SavedPlaces.Point p);
+        void onAddCustomTap();
         void onSavePoint();
         void onCancelPick();
         void onStartTap();
@@ -95,6 +100,7 @@ public class RoutePanelView extends FrameLayout {
     private LinearLayout bottomCard;
     private TextView bottomName;
     private TextView bottomSub;
+    private EditText pickNameEdit;
     private LinearLayout summaryCard;
     private TextView summaryTime;
     private TextView summarySub;
@@ -164,6 +170,21 @@ public class RoutePanelView extends FrameLayout {
         // the search box + icons hide and the nav bar takes
         // the search box's exact slot (0.48) — the 0.22 stays
         // empty at the row's end instead of stretching the bar.
+        // (v1.10.74 round 15) This row is laid out LEFT-TO-
+        // RIGHT on purpose. In RTL (the app locale) the
+        // first child lands at the RIGHT: the 0.30 spacer
+        // ended up at the right and the home/work/list icons
+        // at the LEFT — exactly where the shrunk island sits
+        // — so the icons were hidden behind the island and
+        // the saved list could not be opened at all, and the
+        // search box started at 0.22 instead of 0.30 (the
+        // island overlapped it). LTR puts the spacer at the
+        // left (invisible — the island may cover it), the
+        // search box at 0.30..0.78 and the icons at the
+        // right, visible. The search box's own content stays
+        // RTL (EditText gravity END, magnifier START), and
+        // the icons row itself stays RTL (work rightmost).
+        topRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         topRow.setWeightSum(1.0f);
         LayoutParams lp = new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
@@ -358,6 +379,13 @@ public class RoutePanelView extends FrameLayout {
     private void buildResultsRow() {
         resultsRow = new LinearLayout(getContext());
         resultsRow.setOrientation(LinearLayout.HORIZONTAL);
+        // (v1.10.74 round 15) LTR like the top row, and the
+        // same weights (spacer 0.30, box 0.48, spacer 0.22):
+        // the dropdown lines up exactly under the search box
+        // now that it starts at 0.30. Before, the row was RTL
+        // with a 0.58 box — it started at 0.22 and stuck out
+        // left of the search box.
+        resultsRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         LayoutParams lp = new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.TOP;
@@ -369,14 +397,14 @@ public class RoutePanelView extends FrameLayout {
 
         View spacer = new View(getContext());
         spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                0, 1, 0.20f));
+                0, 1, 0.30f));
         resultsRow.addView(spacer);
 
         resultsBox = new LinearLayout(getContext());
         resultsBox.setOrientation(LinearLayout.VERTICAL);
         resultsBox.setBackground(cardBg());
         resultsBox.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 0.58f));
+                0, LayoutParams.WRAP_CONTENT, 0.48f));
         resultsRow.addView(resultsBox);
 
         View spacer2 = new View(getContext());
@@ -437,6 +465,7 @@ public class RoutePanelView extends FrameLayout {
             String sub = "city".equals(p.type) ? "شهر"
                     : "town".equals(p.type) ? "شهر"
                     : "village".equals(p.type) ? "روستا"
+                    : "street".equals(p.type) ? "خیابان"
                     : "road".equals(p.type) ? "جاده" : "مکان";
             // (v1.10.74 round 13) Distance from the live fix,
             // when the search had one: "جاده • ۱۲ کیلومتر".
@@ -469,9 +498,25 @@ public class RoutePanelView extends FrameLayout {
                              double[] home, double[] work) {
         showingSavedList = true;
         resultsBox.removeAllViews();
-        boolean any = false;
+        // (v1.10.74 round 15) "Add a place" is always the
+        // first row — even when nothing is saved yet: tap
+        // it, pick the point on the map, name it in the
+        // confirm card, and it appears in this list.
+        resultsBox.addView(resultRow("＋ افزودن مکان",
+                "نقطه را روی نقشه انتخاب کن و نام بده",
+                R.drawable.ic_add, PRIMARY,
+                new OnClickListener() {
+                    public void onClick(View v) {
+                        // (round 12 fix) One line: a bare
+                        // listener.on call fails the guard.
+                        if (listener != null) listener.onAddCustomTap();
+                    }
+                }));
+        boolean any = true;
+        boolean anySaved = false;
         if (home != null) {
-            any = true;
+            anySaved = true;
+            resultsBox.addView(divider());
             resultsBox.addView(resultRow("خانه",
                     "نقطهٔ ذخیره‌شده", R.drawable.ic_home, TEXT,
                     new OnClickListener() {
@@ -483,6 +528,7 @@ public class RoutePanelView extends FrameLayout {
         if (work != null) {
             if (any) resultsBox.addView(divider());
             any = true;
+            anySaved = true;
             resultsBox.addView(resultRow("محل کار",
                     "نقطهٔ ذخیره‌شده", R.drawable.ic_work, TEXT,
                     new OnClickListener() {
@@ -504,7 +550,8 @@ public class RoutePanelView extends FrameLayout {
                         }));
             }
         }
-        if (!any) {
+        if (!anySaved) {
+            resultsBox.addView(divider());
             resultsBox.addView(resultRow(
                     "هنوز نقطه‌ای ذخیره نشده",
                     "آیکون خانه یا محل کار را ۳ ثانیه نگه دار",
@@ -523,6 +570,7 @@ public class RoutePanelView extends FrameLayout {
 
     public void hideResults() {
         resultsRow.setVisibility(GONE);
+        showingSavedList = false;
     }
 
     public boolean isShowingSavedList() {
@@ -585,6 +633,22 @@ public class RoutePanelView extends FrameLayout {
         bottomSub.setTextSize(16);
         bottomSub.setGravity(Gravity.END);
         texts.addView(bottomSub);
+        // (v1.10.74 round 15) Name field for a new custom
+        // point (PICK_CUSTOM): hidden for home/work picks.
+        // No requestFocus here — the user taps the field
+        // when they want to type (the soft keyboard then
+        // opens on their terms).
+        pickNameEdit = new EditText(getContext());
+        pickNameEdit.setTextColor(TEXT);
+        pickNameEdit.setTextSize(19);
+        pickNameEdit.setHint("نام مکان…");
+        pickNameEdit.setHintTextColor(MUTED);
+        pickNameEdit.setSingleLine(true);
+        pickNameEdit.setInputType(InputType.TYPE_CLASS_TEXT);
+        pickNameEdit.setBackground(null);
+        pickNameEdit.setGravity(Gravity.END);
+        pickNameEdit.setVisibility(GONE);
+        texts.addView(pickNameEdit);
         bottomCard.addView(texts);
 
         Button save = new Button(getContext());
@@ -628,11 +692,50 @@ public class RoutePanelView extends FrameLayout {
     public void setPickConfirm(String name, String sub) {
         bottomName.setText(name);
         bottomSub.setText(sub);
+        bottomSub.setVisibility(VISIBLE);
+        pickNameEdit.setVisibility(GONE);
         bottomCard.setVisibility(VISIBLE);
+    }
+
+    /** Custom-point confirm (round 15): the name is an
+     * editable field, prefilled with the nearest place
+     * name; the sub-line is hidden. */
+    public void setPickConfirmCustom(String defaultName) {
+        bottomName.setText("مکان جدید");
+        bottomSub.setVisibility(GONE);
+        pickNameEdit.setText(defaultName == null ? "" : defaultName);
+        pickNameEdit.setVisibility(VISIBLE);
+        bottomCard.setVisibility(VISIBLE);
+    }
+
+    /** The name typed for a custom point ("" when empty —
+     * the session stores "نقطه" then). */
+    public String pickNameText() {
+        return pickNameEdit == null ? ""
+                : pickNameEdit.getText().toString().trim();
     }
 
     public void hidePickConfirm() {
         bottomCard.setVisibility(GONE);
+    }
+
+    /** (v1.10.74 round 15) The search slot's left edge on
+     * screen — the search box in SELECT/PICK, the nav bar
+     * in NAV — or -1 when no slot is visible/laid out. The
+     * island auto-shrink (MainActivity) caps the island's
+     * right edge to this, so the island can never cover the
+     * search box again. */
+    public int searchSlotLeftOnScreen() {
+        View slot = null;
+        if (searchBox.getVisibility() == VISIBLE) {
+            slot = searchBox;
+        } else if (navBar.getVisibility() == VISIBLE) {
+            slot = navBar;
+        }
+        if (slot == null || slot.getWidth() == 0) return -1;
+        int[] loc = new int[2];
+        slot.getLocationOnScreen(loc);
+        return loc[0];
     }
 
     // ---- summary card + Start (preview) ----
@@ -807,7 +910,8 @@ public class RoutePanelView extends FrameLayout {
     public void setMode(Mode m) {
         mode = m;
         boolean select = m == Mode.SELECT;
-        boolean pick = m == Mode.PICK_HOME || m == Mode.PICK_WORK;
+        boolean pick = m == Mode.PICK_HOME || m == Mode.PICK_WORK
+                || m == Mode.PICK_CUSTOM;
         boolean preview = m == Mode.PREVIEW;
         boolean nav = m == Mode.NAV;
         setVisibility(m == Mode.HIDDEN ? GONE : VISIBLE);
@@ -819,8 +923,16 @@ public class RoutePanelView extends FrameLayout {
         searchBox.setVisibility(select || pick ? VISIBLE : GONE);
         iconsRow.setVisibility(select || pick ? VISIBLE : GONE);
         navBar.setVisibility(nav ? VISIBLE : GONE);
+        // (v1.10.74 round 15) The list shows only while a
+        // query is typed — or while the saved list is open.
+        // Before, stale result rows stayed in the box when
+        // the panel closed, so reopening routing showed the
+        // old list over an EMPTY search box, covering the
+        // map the user may want to tap a destination on.
         resultsRow.setVisibility(
                 select && resultsBox.getChildCount() > 0
+                        && (!searchEdit.getText().toString().trim()
+                                .isEmpty() || showingSavedList)
                         ? VISIBLE : GONE);
         hintCard.setVisibility(pick ? VISIBLE : GONE);
         bottomCard.setVisibility(GONE);
@@ -831,6 +943,9 @@ public class RoutePanelView extends FrameLayout {
         if (!select) {
             searchEdit.setText("");
             hideResults();
+            // Drop the stale rows too, so a later SELECT
+            // cannot resurrect them (see above).
+            resultsBox.removeAllViews();
         }
         if (!pick) clearPickIconActive();
     }

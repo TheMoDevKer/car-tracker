@@ -765,8 +765,12 @@ public class NativeMapContainer extends FrameLayout {
         // row in the layers menu. Icon-only, 44x44 like the
         // other map buttons; positioned by layoutChromeForMode
         // (MapChromeLayout); driving tab only.
+        // (round 15) The DARK glyph: ic_navigate is white
+        // (made for the Start button's dark blue background)
+        // and was invisible on this button's white
+        // background — the button looked empty on the device.
         routeBtn = new ImageButton(context);
-        routeBtn.setImageResource(R.drawable.ic_navigate);
+        routeBtn.setImageResource(R.drawable.ic_navigate_dark);
         routeBtn.setScaleType(
                 android.widget.ImageView.ScaleType.CENTER_INSIDE);
         routeBtn.setBackgroundDrawable(roundedBg(Color.WHITE, 10,
