@@ -56,6 +56,8 @@ public class Round8GuardTest {
                 "app/src/main/java/com/cartracker/app/MainActivity.java");
         String chrome = read(
                 "app/src/main/java/com/cartracker/app/MapChromeLayout.java");
+        String container = read(
+                "app/src/main/java/com/cartracker/app/NativeMapContainer.java");
         String barBg = read(
                 "app/src/main/res/drawable/trip_info_bar_bg.xml");
 
@@ -179,16 +181,29 @@ public class Round8GuardTest {
                 "fillDetailHeader merges date/times with distance"
                         + " on one line");
 
-        // (round 13, supersedes round 8 item 5) The arrow is
-        // BELOW north now, by the user's order — the
-        // above-north rule and its tabArrowAboveNorth helper
-        // are gone; placement is asserted in
-        // MapChromeLayoutTest / MapChromeLandscapeTest.
+        // (round 14, supersedes round 13 item 3 and round 8
+        // item 5) The tab arrow is at the BOTTOM of the map
+        // now — never on the global progress bar — and the
+        // ROUTING button sits above north instead. The
+        // tabArrowAboveNorth helper stays gone; placement is
+        // asserted in MapChromeLayoutTest /
+        // MapChromeLandscapeTest.
         check(!chrome.contains(
                         "public static boolean tabArrowAboveNorth("),
                 "tabArrowAboveNorth helper is gone");
-        check(chrome.contains("north.bottom + ROW_GAP_DP"),
-                "tab arrow sits one gap below north");
+        check(!chrome.contains("north.bottom + ROW_GAP_DP"),
+                "tab arrow is no longer below north");
+        check(chrome.contains("north.top - ROW_GAP_DP - ROUTE_BTN_DP"),
+                "routing button sits one gap above north");
+        check(chrome.contains("bottomEdge - TAB_ARROW_DP"),
+                "tab arrow sits at the bottom of the map");
+        check(container.contains("routeBtn.setOnClickListener"),
+                "routing button has a click handler");
+        check(container.contains("R.drawable.ic_navigate"),
+                "routing button uses the navigate icon");
+        check(container.contains(
+                        "listener.onRouteRequested()"),
+                "routing button opens the route panel");
 
         System.out.println("Round8GuardTest OK (" + checks
                 + " checks)");

@@ -17,6 +17,13 @@ package com.cartracker.app;
  *   SeekBar widget eats touches in that strip, so
  *   bottom-anchored chrome ends above it (bottom margin 64 dp).
  *
+ * (v1.10.74 round 14) One exception to the island rule: the
+ * routing button sits ABOVE the north indicator, i.e. above
+ * the island's bottom edge — but in the right column, where
+ * the island never reaches at real widths (the island is
+ * at most 419 dp wide, centred; the button clears it above
+ * 527 dp, and below that it moves left of north instead).
+ *
  * The old port put the zoom buttons at top 10/66 dp (driving
  * mode) — the + button sat fully under the island on the phone
  * and the - button's top edge touched it at font scale 1.3 —
@@ -52,19 +59,31 @@ public final class MapChromeLayout {
      * in driving mode, below the phone chip in normal mode. */
     public static final int NORTH_BTN_DP = 44;
     /** (v1.10.74 round 7) the tab arrow is an icon button
-     * too: 44x44 dp, in the driving tab only. (Round 13) it
-     * sits BELOW the north indicator — same right column,
-     * one gap below north's bottom edge — by the user's
-     * explicit order (2026-12-11), reversing the round-8
-     * above-north rule. Note the cost: on the 400 dp head
-     * unit the row below north is 130..174 dp while the
-     * centre-vertical panel handle spans 140..260 dp, so
-     * while the island is visible the arrow sits on the
-     * handle's top part (the handle is added after the
-     * arrow, so it draws over it). The user ordered the
-     * placement; if the overlap bothers them, move the
-     * handle or the arrow then. */
+     * too: 44x44 dp, in the driving tab only. (Round 14) it
+     * sits at the BOTTOM of the map now — bottom-right, one
+     * bottom margin above the seek bar, never on the global
+     * progress bar — by the user's explicit order
+     * (2026-12-11), superseding the round-13 below-north
+     * rule (which put it on the panel handle's top part).
+     * Tap goes to the music tab. */
     public static final int TAB_ARROW_DP = 44;
+    /** (v1.10.74 round 14) the routing button is an icon
+     * button too: 44x44 dp, driving tab only, ABOVE the
+     * north indicator (same right column, one gap above
+     * north's top edge) by the user's explicit order
+     * (2026-12-11). Tap opens the route panel directly —
+     * the same action as the "مسیریابی" row in the layers
+     * menu. It sits above the island's bottom edge, so on
+     * a narrow map the island could reach it: below
+     * ROUTE_BTN_NARROW_W_DP it goes LEFT of north instead
+     * (same row as north, below the island). */
+    public static final int ROUTE_BTN_DP = 44;
+    /** Narrow-map threshold (dp) for the routing button:
+     * the island is at most 419 dp wide, centred on the
+     * map, so its right edge is (W+419)/2 and the button's
+     * left edge is W-54 — they meet at W = 527. Below
+     * that the button goes left of north. */
+    public static final int ROUTE_BTN_NARROW_W_DP = 527;
     /** Phone chip height (15 sp text + padding). */
     public static final int BTN_H_DP = 38;
     /** Gap between stacked chrome rows. */
@@ -116,11 +135,11 @@ public final class MapChromeLayout {
     }
 
     /** Chrome rects; null = hidden in this mode (zoom buttons in
-     * normal mode, phone chip in driving mode, tab arrow in
-     * normal mode — it only exists in the driving tab). The north
-     * indicator is never null: it shows in both modes (top-right
-     * below the island in driving mode, below the phone chip
-     * in normal mode). */
+     * normal mode, phone chip in driving mode, tab arrow and
+     * routing button in normal mode — they only exist in the
+     * driving tab). The north indicator is never null: it shows
+     * in both modes (top-right below the island in driving mode,
+     * below the phone chip in normal mode). */
     public static final class Layout {
         public final Rect myLoc;
         public final Rect zoomIn;
@@ -130,10 +149,11 @@ public final class MapChromeLayout {
         public final Rect phoneChip;
         public final Rect north;
         public final Rect tabArrow;
+        public final Rect routeBtn;
 
         public Layout(Rect myLoc, Rect zoomIn, Rect zoomOut,
                 Rect layersBtn, Rect layersPanel, Rect phoneChip,
-                Rect north, Rect tabArrow) {
+                Rect north, Rect tabArrow, Rect routeBtn) {
             this.myLoc = myLoc;
             this.zoomIn = zoomIn;
             this.zoomOut = zoomOut;
@@ -142,6 +162,7 @@ public final class MapChromeLayout {
             this.phoneChip = phoneChip;
             this.north = north;
             this.tabArrow = tabArrow;
+            this.routeBtn = routeBtn;
         }
     }
 
@@ -187,20 +208,39 @@ public final class MapChromeLayout {
             Rect north = new Rect(mapWdp - EDGE_DP - NORTH_BTN_DP,
                     topRow, mapWdp - EDGE_DP,
                     topRow + NORTH_BTN_DP);
-            // (v1.10.74 round 13) tab arrow, BELOW the north
-            // indicator: the same right column, one gap below
-            // north's bottom edge — a small left-pointing arrow
-            // (tap goes to the music tab). The user ordered it
-            // below north (2026-12-11), reversing the round-8
-            // above-north rule; the narrow-map fallback (left
-            // of north) is gone with it — the row below north
-            // is clear of the island at any width, since the
-            // island only ever occupies the top rows.
+            // (v1.10.74 round 14) routing button, ABOVE the
+            // north indicator: the same right column, one gap
+            // above north's top edge. On a narrow map
+            // (below ROUTE_BTN_NARROW_W_DP) the island could
+            // reach it there, so it goes LEFT of north
+            // instead — the same row as north, below the
+            // island like the other top chrome.
+            Rect routeBtn;
+            if (mapWdp < ROUTE_BTN_NARROW_W_DP) {
+                routeBtn = new Rect(
+                        north.left - ROW_GAP_DP - ROUTE_BTN_DP,
+                        topRow,
+                        north.left - ROW_GAP_DP,
+                        topRow + ROUTE_BTN_DP);
+            } else {
+                routeBtn = new Rect(
+                        mapWdp - EDGE_DP - ROUTE_BTN_DP,
+                        north.top - ROW_GAP_DP - ROUTE_BTN_DP,
+                        mapWdp - EDGE_DP,
+                        north.top - ROW_GAP_DP);
+            }
+            // (v1.10.74 round 14) tab arrow, at the BOTTOM of
+            // the map now: bottom-right, its bottom edge one
+            // bottom margin above the seek bar — never on the
+            // global progress bar. Same column as north, but
+            // the bottom row is clear of the panel handle
+            // (centre-vertical) and of the layers stack
+            // (bottom-left).
             Rect tabArrow = new Rect(
                     mapWdp - EDGE_DP - TAB_ARROW_DP,
-                    north.bottom + ROW_GAP_DP,
+                    bottomEdge - TAB_ARROW_DP,
                     mapWdp - EDGE_DP,
-                    north.bottom + ROW_GAP_DP + TAB_ARROW_DP);
+                    bottomEdge);
             // (v1.10.74 fix 4) clamp the buttons into the box:
             // for an absurdly short container the stack would
             // otherwise run off the top (myLoc top -2, layers
@@ -210,7 +250,8 @@ public final class MapChromeLayout {
                     clampRect(zoomOut, mapWdp, mapHdp),
                     clampRect(layers, mapWdp, mapHdp), panel, null,
                     clampRect(north, mapWdp, mapHdp),
-                    clampRect(tabArrow, mapWdp, mapHdp));
+                    clampRect(tabArrow, mapWdp, mapHdp),
+                    clampRect(routeBtn, mapWdp, mapHdp));
         }
         // Normal mode: my-location bottom-right, layers + panel
         // top-left, phone chip top-right, no zoom buttons.
@@ -236,7 +277,7 @@ public final class MapChromeLayout {
         return new Layout(clampRect(myLoc, mapWdp, mapHdp), null,
                 null, clampRect(layers, mapWdp, mapHdp), panel,
                 clampRect(chip, mapWdp, mapHdp),
-                clampRect(north, mapWdp, mapHdp), null);
+                clampRect(north, mapWdp, mapHdp), null, null);
     }
 
     /** Max height (dp) the layers menu may take without leaving

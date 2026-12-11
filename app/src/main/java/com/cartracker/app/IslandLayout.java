@@ -45,6 +45,13 @@ public final class IslandLayout {
     public static final int ISLAND_TICKER_DEFAULT_DP = 340;
     /** Narrowest the ticker may shrink to. */
     public static final int ISLAND_TICKER_MIN_DP = 120;
+    /** (v1.10.74 round 14) Narrowest the ticker may shrink
+     * to while the route flow is open: the island must end
+     * well before the nav bar (search slot starts at 0.30 of
+     * the width), so the pill gets a smaller floor there —
+     * 189 dp on the head unit instead of 199 dp, a 16 dp
+     * gap instead of a 6 dp touch. */
+    public static final int ISLAND_TICKER_MIN_ROUTE_DP = 90;
     /** Free margin kept between the island and the map edges. */
     public static final int ISLAND_EDGE_MARGIN_DP = 8;
 
@@ -65,13 +72,23 @@ public final class IslandLayout {
      * Never below the minimum, never above the default. */
     public static int tickerWidthDpForMap(float density, int mapWidthPx,
                                           boolean coverVisible) {
+        return tickerWidthDpForMap(density, mapWidthPx, coverVisible,
+                ISLAND_TICKER_MIN_DP);
+    }
+
+    /** Same, with an explicit ticker floor (round 14: the route
+     * flow uses ISLAND_TICKER_MIN_ROUTE_DP so the pill ends
+     * well before the nav bar). */
+    public static int tickerWidthDpForMap(float density, int mapWidthPx,
+                                          boolean coverVisible,
+                                          int minTickerDp) {
         int availPx = mapWidthPx
                 - 2 * dpToPx(density, ISLAND_EDGE_MARGIN_DP);
         int fixedPx = dpToPx(density, ISLAND_PADDING_DP + ISLAND_EQ_BARS_DP
                 + (coverVisible ? ISLAND_COVER_DP : 0));
         int tickerPx = availPx - fixedPx;
         int tickerDp = (int) (tickerPx / density + 0.5f);
-        if (tickerDp < ISLAND_TICKER_MIN_DP) tickerDp = ISLAND_TICKER_MIN_DP;
+        if (tickerDp < minTickerDp) tickerDp = minTickerDp;
         if (tickerDp > ISLAND_TICKER_DEFAULT_DP) {
             tickerDp = ISLAND_TICKER_DEFAULT_DP;
         }

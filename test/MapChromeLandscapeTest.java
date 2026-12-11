@@ -105,10 +105,13 @@ public class MapChromeLandscapeTest {
         check(!MapChromeLayout.overlaps(l.north, l.layersBtn),
                 name + ": north indicator clears the layers button");
         // (v1.10.74 round 7) The tab arrow exists in driving
-        // mode only, in the top row left of north — inside
+        // mode only, at the BOTTOM of the map now — inside
         // the map, clear of the island and the seek bar, and
         // clear of the other buttons. In normal mode it is
         // null (it only exists on the driving tab).
+        // (v1.10.74 round 14) The routing button sits ABOVE
+        // the north indicator in driving mode (same column,
+        // one gap above); null in normal mode.
         if (driving) {
             check(l.tabArrow != null, name + ": tab arrow exists");
             check(MapChromeLayout.inside(l.tabArrow, mapWdp, mapHdp),
@@ -123,18 +126,43 @@ public class MapChromeLandscapeTest {
                     name + ": tab arrow clears the seek bar");
             check(!MapChromeLayout.overlaps(l.tabArrow, l.north),
                     name + ": tab arrow clears the north indicator");
-            // (v1.10.74 round 13) The tab arrow sits BELOW the
-            // north indicator (same column, one gap below) by
-            // the user's order — the round-8 above-north rule
-            // and its narrow-map fallback are gone.
-            check(l.tabArrow.top == l.north.bottom
-                            + MapChromeLayout.ROW_GAP_DP,
-                    name + ": tab arrow sits one gap below north");
+            // (v1.10.74 round 14) The tab arrow is at the
+            // bottom of the map: its bottom edge sits one
+            // bottom margin above the seek bar — never on the
+            // global progress bar — by the user's order,
+            // superseding the round-13 below-north rule.
+            check(l.tabArrow.bottom
+                            == mapHdp
+                                    - IslandLayout.chromeBottomMarginDp(),
+                    name + ": tab arrow ends one bottom margin above"
+                            + " the seek bar");
             check(l.tabArrow.right == l.north.right,
                     name + ": tab arrow shares north's right edge");
+            check(l.routeBtn != null, name + ": routing button exists");
+            check(MapChromeLayout.inside(l.routeBtn, mapWdp, mapHdp),
+                    name + ": routing button inside the map ("
+                            + l.routeBtn.left + ".." + l.routeBtn.right
+                            + " x " + l.routeBtn.top + ".."
+                            + l.routeBtn.bottom + " in " + mapWdp + "x"
+                            + mapHdp + ")");
+            check(!MapChromeLayout.overlaps(l.routeBtn, island),
+                    name + ": routing button clears the island");
+            check(!MapChromeLayout.overlaps(l.routeBtn, seek),
+                    name + ": routing button clears the seek bar");
+            check(!MapChromeLayout.overlaps(l.routeBtn, l.north),
+                    name + ": routing button clears the north"
+                            + " indicator");
+            check(l.routeBtn.bottom == l.north.top
+                            - MapChromeLayout.ROW_GAP_DP,
+                    name + ": routing button sits one gap above north");
+            check(l.routeBtn.right == l.north.right,
+                    name + ": routing button shares north's right"
+                            + " edge");
         } else {
             check(l.tabArrow == null,
                     name + ": no tab arrow in normal mode");
+            check(l.routeBtn == null,
+                    name + ": no routing button in normal mode");
         }
         check(MapChromeLayout.inside(l.myLoc, mapWdp, mapHdp),
                 name + ": my-location inside the map (" + l.myLoc.left
@@ -170,9 +198,10 @@ public class MapChromeLandscapeTest {
         checkLandscape("head unit landscape driving", 1024, 600, 1.5f,
                 true);
 
-        // (v1.10.74 round 13) The tab arrow is below north at
-        // every width now — the above-north rule and its
-        // tabArrowAboveNorth threshold are gone with it.
+        // (v1.10.74 round 14) The tab arrow is at the bottom
+        // of the map now — the below-north rule and its
+        // placement are gone with it; the routing button sits
+        // above north instead.
 
         // The safety net: button rects must never leave the
         // container, even for an absurdly short box (a stale

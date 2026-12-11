@@ -1280,6 +1280,31 @@ done
 [ "$(grep -c 'android:screenOrientation="landscape"' \
     app/src/main/AndroidManifest.xml)" = "3" ] \
     || { echo "FAIL: all activities must be landscape-only"; exit 1; }
+# (v1.10.74 round 14) The island must not push the map
+# chrome around: when it OPENS (expanded view) its measured
+# bottom jumps ~200 dp down, and the + / - buttons jumped
+# down with it. The reported bottom is capped at the
+# collapsed pill's formula bottom, so the chrome never moves.
+grep -q "setIslandBottomDp(Math.min(" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: island bottom report must be capped"; exit 1; }
+grep -q "collapsedBottomDp" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: collapsed island bottom must bound chrome"; exit 1; }
+# (v1.10.74 round 14) In the route flow the island is
+# compact: a 90 dp ticker floor (pill 189 dp, 16 dp clear
+# of the nav bar) and smaller expanded transport buttons
+# (48/56/48 dp, 8 dp gaps — the old 56/64 dp row was
+# 212 dp and overlapped the nav bar when opened).
+grep -q "ISLAND_TICKER_MIN_ROUTE_DP" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: route flow must use the compact ticker floor"; exit 1; }
+grep -q "applyIslandCompact(true);" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: route flow must compact the island"; exit 1; }
+grep -q "applyIslandCompact(false);" \
+    app/src/main/java/com/cartracker/app/MainActivity.java \
+    || { echo "FAIL: leaving the route flow must restore the island"; exit 1; }
 # (v1.10.74 round 13) The nav bar lives in the top row in
 # the search box's exact slot (weight 0.48) with a fixed
 # weight sum, so hiding the search + icons in NAV mode

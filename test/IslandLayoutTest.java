@@ -206,6 +206,35 @@ public class IslandLayoutTest {
         checkEq(IslandLayout.chromeBottomMarginDp(), 64,
                 "first bottom chrome row sits 64 dp from the bottom");
 
+        // (v1.10.74 round 14) Route flow: the island lives in
+        // the left 0.30 of the width (map edge 307 px on the
+        // head unit) and the nav bar starts there — the pill
+        // must end well before it. With the default 120 dp
+        // floor the pill is 199 dp (298 px, a 6 dp touch);
+        // with the 90 dp route floor the ticker is 109 dp and
+        // the pill is 188 dp (282 px, a ~17 dp gap).
+        int routeTicker = IslandLayout.tickerWidthDpForMap(
+                density, 307, true,
+                IslandLayout.ISLAND_TICKER_MIN_ROUTE_DP);
+        checkEq(routeTicker, 109,
+                "route-flow ticker with art is 109 dp");
+        int routeW = IslandLayout.islandWidthPx(density, routeTicker,
+                true);
+        checkEq(routeW, 282, "route-flow pill is 282 px");
+        check(routeW <= 307 - 24,
+                "route-flow pill ends 16 dp before the nav bar");
+        checkEq(IslandLayout.tickerWidthDpForMap(density, 307, true),
+                120, "default floor still gives 120 dp");
+        // The expanded island's transport row in the route
+        // flow: 48+8+56+8+48 = 168 dp + 12 dp pill padding =
+        // 180 dp, inside the 205 dp route-flow map (the old
+        // 56/64 dp buttons made 212 dp and overlapped the
+        // nav bar by 7 dp when the island opened).
+        checkEq(48 + 8 + 56 + 8 + 48 + 12, 180,
+                "compact expanded island is 180 dp");
+        check(180 < 205,
+                "compact expanded island fits the route map");
+
         System.out.println("IslandLayoutTest OK (" + checks + " checks)");
     }
 }

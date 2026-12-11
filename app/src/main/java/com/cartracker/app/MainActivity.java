@@ -1641,8 +1641,10 @@ public class MainActivity extends Activity {
         if (active) {
             setPanelMenuOpen(false);
             setIslandMapFracs(0.1, 0.3);
+            applyIslandCompact(true);
         } else {
             setIslandMapFracs(0.5, 1.0);
+            applyIslandCompact(false);
         }
     }
 
@@ -2855,8 +2857,57 @@ public class MainActivity extends Activity {
         float density = getResources().getDisplayMetrics().density;
         boolean coverVisible = miniIslandCover != null
                 && miniIslandCover.getVisibility() == View.VISIBLE;
+        // (v1.10.74 round 14) In the route flow the pill must
+        // end well before the nav bar (search slot starts at
+        // 0.30 of the width): the ticker floor drops to 90 dp
+        // there, so the pill is 188 dp on the head unit with
+        // a ~17 dp gap instead of touching the bar.
+        int minTicker = routeIslandOverride
+                ? IslandLayout.ISLAND_TICKER_MIN_ROUTE_DP
+                : IslandLayout.ISLAND_TICKER_MIN_DP;
         return IslandLayout.tickerWidthDpForMap(density, mapRight,
-                coverVisible);
+                coverVisible, minTicker);
+    }
+
+    /** (v1.10.74 round 14) Compact island for the route flow:
+     * the EXPANDED island's transport row (56+12+64+12+56 =
+     * 200 dp + 12 dp pill padding = 212 dp) is wider than the
+     * route-flow map (0.30 of the width = 205 dp on the head
+     * unit), so it overlaps the nav bar when opened. In the
+     * route flow the buttons shrink (48/56/48 dp, 8 dp gaps):
+     * the expanded island is 180 dp and fits with room to
+     * spare. Restored when the route flow closes. */
+    private void applyIslandCompact(boolean compact) {
+        View next = findViewById(R.id.miniNextBtn);
+        View prev = findViewById(R.id.miniPrevBtn);
+        View play = findViewById(R.id.miniPlayBtn);
+        float density = getResources().getDisplayMetrics().density;
+        int side = (int) ((compact ? 48 : 56) * density + 0.5f);
+        int playSize = (int) ((compact ? 56 : 64) * density + 0.5f);
+        int gap = (int) ((compact ? 8 : 12) * density + 0.5f);
+        setIslandBtnSize(next, side, side);
+        setIslandBtnSize(prev, side, side);
+        setIslandBtnSize(play, playSize, playSize);
+        if (play != null) {
+            android.view.ViewGroup.MarginLayoutParams lp =
+                    (android.view.ViewGroup.MarginLayoutParams)
+                            play.getLayoutParams();
+            if (lp != null) {
+                lp.leftMargin = gap;
+                lp.rightMargin = gap;
+                play.setLayoutParams(lp);
+            }
+        }
+    }
+
+    private void setIslandBtnSize(View v, int w, int h) {
+        if (v == null) return;
+        android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp != null && (lp.width != w || lp.height != h)) {
+            lp.width = w;
+            lp.height = h;
+            v.setLayoutParams(lp);
+        }
     }
 
     private void layoutTickerWrap(TextView tv, View wrap) {
@@ -3433,16 +3484,28 @@ public class MainActivity extends Activity {
         int left = IslandLayout.islandLeftPx(parentW, islandW,
                 miniIslandCenterFrac, miniIslandMapRightFrac);
         // (v1.10.74 fix 2, native-map branch) report the
-        // island's measured bottom edge to the map container, so
-        // its top chrome rows sit below the island at any font
+        // island's bottom edge to the map container, so its
+        // top chrome rows sit below the island at any font
         // scale (the pill grows taller with the title text).
         // Same coordinate origin: the island and the map tabs
         // are siblings in the content FrameLayout.
+        // (v1.10.74 round 14) CAPPED at the collapsed pill's
+        // formula bottom: when the island OPENS (expanded
+        // view), its measured bottom jumps ~200 dp down and
+        // the top chrome rows — the + / - buttons first —
+        // jump down with it. The chrome must stay where it
+        // is; the expanded island floats over the map for
+        // its 5 seconds and the user dismisses it with a tap.
         if (liveMapContainer != null && miniIsland.getHeight() > 0) {
             float d = getResources().getDisplayMetrics().density;
-            int bottomDp = Math.round(
+            float fontScale =
+                    getResources().getConfiguration().fontScale;
+            int measuredBottomDp = Math.round(
                     (miniIsland.getTop() + miniIsland.getHeight()) / d);
-            liveMapContainer.setIslandBottomDp(bottomDp);
+            int collapsedBottomDp =
+                    IslandLayout.islandBottomDp(fontScale);
+            liveMapContainer.setIslandBottomDp(Math.min(
+                    measuredBottomDp, collapsedBottomDp));
         }
         android.widget.FrameLayout.LayoutParams lp =
                 (android.widget.FrameLayout.LayoutParams)

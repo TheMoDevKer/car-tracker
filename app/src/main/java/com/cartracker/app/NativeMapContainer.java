@@ -139,15 +139,25 @@ public class NativeMapContainer extends FrameLayout {
     private ImageButton northBtn;
     private GradientDrawable northBgNormal;
     private GradientDrawable northBgManual;
+    /** (v1.10.74 round 14) Routing button: a navigate icon
+     * on the driving tab, above the north indicator. Tap
+     * opens the route panel directly — the same action as
+     * the "مسیریابی" row in the layers menu. Driving tab
+     * only, always visible there like the north indicator
+     * (it sits above the island's bottom edge, in the right
+     * column the island never reaches). */
+    private ImageButton routeBtn;
     /** (v1.10.74 round 7) Tab arrow: a small left-pointing
      * arrow on the driving tab's map (the tab bar is gone and
      * the map makes tab switching hard). Tap goes to the
-     * music tab. (Round 13) it sits BELOW the north indicator
-     * — same right column, one gap below — by the user's
-     * order, reversing the round-8 above-north rule. Hidden
-     * while the info-panel menu is open (panelMenuOpen) and
-     * shown again when it closes — the panel sits on the
-     * map's right side, where the arrow lives. */
+     * music tab. (Round 14) it sits at the BOTTOM of the map
+     * now — bottom-right, above the global progress bar —
+     * by the user's order, superseding the round-13
+     * below-north rule (which put it on the panel handle's
+     * top part). Hidden while the info-panel menu is open
+     * (panelMenuOpen) and shown again when it closes — the
+     * panel sits on the map's right side, where the arrow
+     * lives. */
     private ImageButton tabArrowBtn;
     /** Whether the slide-in info-panel menu is open (owned by
      * MainActivity, reported through setPanelMenuOpen): the
@@ -331,6 +341,10 @@ public class NativeMapContainer extends FrameLayout {
         // shows or hides it.
         tabArrowBtn.setVisibility(
                 driving && !panelMenuOpen ? View.VISIBLE : View.GONE);
+        // (v1.10.74 round 14) Routing button: driving mode
+        // only, always visible there like the north
+        // indicator.
+        routeBtn.setVisibility(driving ? View.VISIBLE : View.GONE);
     }
 
     /** Point the north indicator at map north and show
@@ -453,6 +467,7 @@ public class NativeMapContainer extends FrameLayout {
         placeRect(phoneChip, l.phoneChip);
         placeRect(northBtn, l.north);
         placeRect(tabArrowBtn, l.tabArrow);
+        placeRect(routeBtn, l.routeBtn);
         // (v1.10.74 round 5) The layers menu is the ScrollView
         // wrapping layersPanel — its height is min(content,
         // visible space) so the whole menu shows in landscape
@@ -741,6 +756,34 @@ public class NativeMapContainer extends FrameLayout {
                 // A tap anywhere else dismisses the layers menu.
                 closeLayersMenu();
                 mapView.resetManualRotation();
+            }
+        });
+
+        // (v1.10.74 round 14) Routing button: navigate icon,
+        // above the north indicator. Tap opens the route
+        // panel directly — the same action as the "مسیریابی"
+        // row in the layers menu. Icon-only, 44x44 like the
+        // other map buttons; positioned by layoutChromeForMode
+        // (MapChromeLayout); driving tab only.
+        routeBtn = new ImageButton(context);
+        routeBtn.setImageResource(R.drawable.ic_navigate);
+        routeBtn.setScaleType(
+                android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        routeBtn.setBackgroundDrawable(roundedBg(Color.WHITE, 10,
+                0xFFCBD5E1, 1));
+        routeBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        routeBtn.setVisibility(View.GONE);
+        LayoutParams rlp = new LayoutParams(
+                dp(MapChromeLayout.ROUTE_BTN_DP),
+                dp(MapChromeLayout.ROUTE_BTN_DP));
+        rlp.gravity = Gravity.TOP | Gravity.LEFT;
+        addView(routeBtn, rlp);
+        routeBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // A tap anywhere else dismisses the layers menu.
+                closeLayersMenu();
+                if (listener != null) listener.onRouteRequested();
             }
         });
 
@@ -1055,7 +1098,7 @@ public class NativeMapContainer extends FrameLayout {
     private boolean isInsideChrome(float x, float y) {
         View[] chrome = { layersBtn, layersScroll, myLocBtn, zoomInBtn,
                 zoomOutBtn, handleView, phoneChip, northBtn,
-                tabArrowBtn };
+                tabArrowBtn, routeBtn };
         for (View v : chrome) {
             if (v == null || v.getVisibility() != View.VISIBLE) continue;
             int[] loc = new int[2];
