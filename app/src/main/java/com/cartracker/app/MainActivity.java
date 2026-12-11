@@ -370,6 +370,13 @@ public class MainActivity extends Activity {
      * opens it on tap. */
     private FrameLayout panelMenuContainer;
     private boolean panelMenuOpen = false;
+    /** (v1.10.74 round 12) Routing: the overlay panel on the
+     * driving tab + its session. While the route flow is
+     * open, the island is pinned left + shrunk (the map's
+     * own frac reports are ignored — routeIslandOverride). */
+    private RoutePanelView routePanel;
+    private RouteSession routeSession;
+    private boolean routeIslandOverride = false;
     /** (v1.10.65) The native sync dialog (at most one at
      * a time). */
     private NativeSyncDialog nativeSyncDialog;
@@ -976,6 +983,16 @@ public class MainActivity extends Activity {
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         android.view.Gravity.RIGHT));
         panelMenuContainer.setVisibility(View.GONE);
+        // (v1.10.74 round 12) Routing overlay on the driving
+        // tab (destination search, saved places, preview,
+        // navigation). GONE until the layers menu's
+        // "مسیریابی" row opens it; the session is attached
+        // in setupLiveMap once the map view exists.
+        routePanel = new RoutePanelView(this, null);
+        ((ViewGroup) driveTab).addView(routePanel,
+                new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT));
         // (v1.10.71) Backstop: whenever a tab is actually laid
         // out at a new width, re-apply the 25/50/25 widths from
         // that real width — ground truth, independent of any
@@ -1466,6 +1483,11 @@ public class MainActivity extends Activity {
         if (panelMenuContainer != null) {
             panelMenuContainer.bringToFront();
         }
+        // (v1.10.74 round 12) Same rule for the route panel:
+        // it must stay above the re-appended map.
+        if (routePanel != null) {
+            routePanel.bringToFront();
+        }
     }
 
     /** Tell the native map which mode its tab wants. The view
@@ -1558,13 +1580,26 @@ public class MainActivity extends Activity {
                     @Override
                     public void onIslandFracs(double centerFrac,
                             double rightFrac) {
-                        setIslandMapFracs(centerFrac, rightFrac);
+                        // (v1.10.74 round 12) While the route
+                        // flow is open the island stays pinned
+                        // left + shrunk (0.1 / 0.2); the map's
+                        // own reports must not move it back.
+                        if (!routeIslandOverride) {
+                            setIslandMapFracs(centerFrac, rightFrac);
+                        }
                     }
 
                     @Override
                     public void onBaseChanged(int base) {
                         // The container refreshes its own layers
                         // panel; nothing else to do.
+                    }
+
+                    @Override
+                    public void onRouteRequested() {
+                        // (v1.10.74 round 12) The layers menu's
+                        // "مسیریابی" row opens the route panel.
+                        if (routeSession != null) routeSession.open();
                     }
                 });
         liveMapContainer.getMapView().setOfflineInfo(
@@ -1573,6 +1608,177 @@ public class MainActivity extends Activity {
         // (v1.10.74 round 9) The stored perspective choice
         // (settings "دید پرسپکتیو") applies to the driving map.
         applyPerspective();
+        // (v1.10.74 round 12) Routing session: the panel was
+        // added to the driving tab in onCreate; the session
+        // wires it to the map view once the map exists.
+        if (routeSession == null && routePanel != null) {
+            routeSession = new RouteSession(this,
+                    liveMapContainer.getMapView(), routePanel,
+                    new RouteSession.Host() {
+                        @Override
+                        public void onRouteFlowActive(boolean active) {
+                            MainActivity.this.onRouteFlowActive(active);
+                        }
+
+                        @Override
+                        public void downloadGraph(String fileName) {
+                            MainActivity.this.downloadGraph(fileName);
+                        }
+                    });
+            routePanel.setListener(routeSession);
+        }
+    }
+
+    /** (v1.10.74 round 12) Route flow opened/closed: the
+     * island pins left + shrinks while open (0.1 / 0.2) so
+     * it never covers the search box or the preview card,
+     * and the info-panel menu closes. Restores centre on
+     * close (the map re-reports its fracs on next layout). */
+    private void onRouteFlowActive(boolean active) {
+        routeIslandOverride = active;
+        if (active) {
+            setPanelMenuOpen(false);
+            setIslandMapFracs(0.1, 0.2);
+        } else {
+            setIslandMapFracs(0.5, 1.0);
+        }
+    }
+
+    /** Download a routing graph (kerman.graph / backbone.graph)
+     * from the catalog URL into filesDir/routing/, with resume
+     * + SHA-256 verification like the map downloads. */
+    private void downloadGraph(final String fileName) {
+        if (downloading) return;
+        final String url;
+        final long size;
+        final String sha;
+        if (RouteSession.KERMAN_FILE.equals(fileName)) {
+            url = Maps.normalizeMapUrl(RouteSession.KERMAN_URL);
+            size = RouteSession.KERMAN_SIZE;
+            sha = RouteSession.KERMAN_SHA;
+        } else if (RouteSession.BACKBONE_FILE.equals(fileName)) {
+            url = Maps.normalizeMapUrl(RouteSession.BACKBONE_URL);
+            size = RouteSession.BACKBONE_SIZE;
+            sha = RouteSession.BACKBONE_SHA;
+        } else {
+            return;
+        }
+        if (url == null || url.isEmpty()) {
+            Toast.makeText(this,
+                    "لینک دانلود گراف تنظیم نشده است",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        File dir = new File(getFilesDir(), "routing");
+        final File dest = new File(dir, fileName);
+        if (dest.exists() && dest.length() == size) {
+            if (routeSession != null) {
+                routeSession.onGraphDownloaded(fileName);
+            }
+            return;
+        }
+        downloading = true;
+        dlProgress.setVisibility(View.VISIBLE);
+        dlText.setText("در حال دانلود گراف مسیریابی…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                downloadGraphInner(fileName, dest, url, size, sha);
+            }
+        }).start();
+    }
+
+    private void downloadGraphInner(final String fileName,
+                                    File dest, String url,
+                                    final long wantSize,
+                                    String sha) {
+        File tmp = new File(dest.getParentFile(),
+                dest.getName() + ".tmp");
+        File parent = dest.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        try {
+            long done = tmp.exists() ? tmp.length() : 0;
+            HttpURLConnection conn =
+                    (HttpURLConnection) new URL(url).openConnection();
+            conn.setRequestProperty("User-Agent", "CarTracker/1.0");
+            if (done > 0) {
+                conn.setRequestProperty("Range",
+                        "bytes=" + done + "-");
+            }
+            conn.setConnectTimeout(30000);
+            conn.setReadTimeout(60000);
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (done > 0 && code != HttpURLConnection.HTTP_PARTIAL) {
+                done = 0;
+                tmp.delete();
+                conn.disconnect();
+                conn = (HttpURLConnection) new URL(url)
+                        .openConnection();
+                conn.setRequestProperty("User-Agent",
+                        "CarTracker/1.0");
+                conn.setConnectTimeout(30000);
+                conn.setReadTimeout(60000);
+                conn.connect();
+                code = conn.getResponseCode();
+            }
+            if (code != HttpURLConnection.HTTP_OK
+                    && code != HttpURLConnection.HTTP_PARTIAL) {
+                failDl("خطا در دانلود گراف (کد " + code + ")");
+                return;
+            }
+            InputStream in = conn.getInputStream();
+            FileOutputStream out = new FileOutputStream(tmp,
+                    done > 0);
+            byte[] buf = new byte[65536];
+            int n;
+            long lastUpdate = 0;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+                done += n;
+                long now = System.currentTimeMillis();
+                if (now - lastUpdate > 500) {
+                    lastUpdate = now;
+                    final long d = done;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            int pct = (int) (d * 100 / wantSize);
+                            dlProgress.setProgress(pct);
+                            dlText.setText("در حال دانلود گراف: "
+                                    + Coords.fa(Integer.toString(pct))
+                                    + "٪");
+                        }
+                    });
+                }
+            }
+            out.close();
+            in.close();
+            conn.disconnect();
+            if (tmp.length() != wantSize) {
+                failDl("حجم گراف کامل نیست؛ دوباره تلاش کنید");
+                return;
+            }
+            if (!verifySha256(tmp, sha)) {
+                failDl("گراف دانلودشده خراب است؛ دوباره تلاش کنید");
+                return;
+            }
+            if (dest.exists()) dest.delete();
+            tmp.renameTo(dest);
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    downloading = false;
+                    dlProgress.setVisibility(View.GONE);
+                    dlText.setText("دانلود گراف کامل شد");
+                    if (routeSession != null) {
+                        routeSession.onGraphDownloaded(fileName);
+                    }
+                }
+            });
+        } catch (final Exception e) {
+            failDl("خطا در دانلود گراف: " + e.getMessage());
+        }
     }
 
     /** System Back: close the open panel menu first (v1.10.74
@@ -1582,6 +1788,11 @@ public class MainActivity extends Activity {
      * tab, then leave the app. */
     @Override
     public void onBackPressed() {
+        // (v1.10.74 round 12) The route panel closes first.
+        if (routeSession != null && routeSession.isOpen()) {
+            routeSession.close();
+            return;
+        }
         if (panelMenuOpen) {
             setPanelMenuOpen(false);
             return;

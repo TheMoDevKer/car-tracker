@@ -78,6 +78,9 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     app/src/main/java/com/cartracker/app/LightDanceLevels.java \
     app/src/main/java/com/cartracker/app/MusicSort.java \
     app/src/main/java/com/cartracker/app/MusicFavorites.java \
+    app/src/main/java/com/cartracker/app/RouteGraph.java \
+    app/src/main/java/com/cartracker/app/RouteFollow.java \
+    app/src/main/java/com/cartracker/app/SavedPlaces.java \
     app/src/main/java/com/cartracker/app/ParsedQueueCache.java \
     app/src/main/java/com/cartracker/app/DanceLevelFormatter.java \
     app/src/main/java/com/cartracker/app/MusicActiveCache.java \
@@ -146,6 +149,9 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/PanelBudgetTest.java \
     test/MusicSortTest.java \
     test/MusicFavoritesTest.java \
+    test/RouteGraphTest.java \
+    test/RouteFollowTest.java \
+    test/SavedPlacesTest.java \
     test/FavGuardTest.java \
     test/DancePerfTest.java \
     test/NativeMusicTest.java \
@@ -239,6 +245,9 @@ java -cp out/test-classes PanelBudgetTest
 # call an Android API).
 java -cp "out/test-classes:$SDK/platforms/android-34/android.jar" MusicSortTest
 java -cp "out/test-classes:$SDK/platforms/android-34/android.jar" MusicFavoritesTest
+java -cp out/test-classes RouteGraphTest
+java -cp out/test-classes RouteFollowTest
+java -cp "out/test-classes:$SDK/platforms/android-34/android.jar" SavedPlacesTest
 java -cp out/test-classes FavGuardTest
 java -cp out/test-classes DancePerfTest
 java -cp out/test-classes NativeMusicTest
@@ -1237,8 +1246,29 @@ if grep -rq "new WebView\|extends WebView\|import android.webkit" \
     app/src/main/java/com/cartracker/app/DrivePanelView.java \
     app/src/main/java/com/cartracker/app/NativeMusicFormat.java \
     app/src/main/java/com/cartracker/app/CoverBgBlur.java \
-    app/src/main/java/com/cartracker/app/SyncDialogModel.java; then
+    app/src/main/java/com/cartracker/app/SyncDialogModel.java \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    app/src/main/java/com/cartracker/app/RouteSession.java; then
     echo "FAIL: WebView in the new native files"; exit 1;
 fi
+# (v1.10.74 round 12) Routing guards: the Start button sits
+# ABOVE the global music progress bar (64 dp bottom margin),
+# the graph catalog URLs are set, and the map exposes the
+# routing hooks (screen->lat/lon, nav route, dest pin).
+grep -q "lp.bottomMargin = dp(64);" \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java \
+    || { echo "FAIL: Start button must sit above the progress bar"; exit 1; }
+grep -q "https://drive.google.com/file/d/" \
+    app/src/main/java/com/cartracker/app/RouteSession.java \
+    || { echo "FAIL: graph catalog URLs must be set"; exit 1; }
+grep -q "public double\[\] screenToLatLon" \
+    app/src/main/java/com/cartracker/app/NativeMapView.java \
+    || { echo "FAIL: map must expose screenToLatLon"; exit 1; }
+grep -q "public void setNavRoute" \
+    app/src/main/java/com/cartracker/app/NativeMapView.java \
+    || { echo "FAIL: map must expose setNavRoute"; exit 1; }
+grep -q "public void setDestPin" \
+    app/src/main/java/com/cartracker/app/NativeMapView.java \
+    || { echo "FAIL: map must expose setDestPin"; exit 1; }
 echo "Native rewrite guards: panel gravity/width, pager notify, HTML music/panel deleted, sorter, parse memo, dance formatter, music-active throttle, v1.10.66, v1.10.67, v1.10.68, v1.10.69, v1.10.70, v1.10.71, v1.10.72, v1.10.73"
 echo "ALL JVM TESTS PASSED"

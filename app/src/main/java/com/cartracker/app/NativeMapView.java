@@ -196,6 +196,13 @@ public class NativeMapView extends View {
     private List<double[]> routePts;
     private List<Integer> routeBreaks;
     private int routeMaxIdx = -1;
+    // (v1.10.74 round 12) Live navigation route + destination
+    // pin (see setNavRoute / setDestPin).
+    private boolean navRouteActive = false;
+    private boolean hasDestPin = false;
+    private double destPinLat;
+    private double destPinLon;
+    private OnMapLongPressListener longPressListener;
     private int highlightI0 = -1;
     private int highlightI1 = -1;
     private boolean pendingRouteFit = false;
@@ -205,6 +212,8 @@ public class NativeMapView extends View {
     private double liveLat = 0;
     private double liveLon = 0;
     private double liveSpeedKmh = 0;
+    // (v1.10.74 round 12) Navigation follow listener.
+    private OnLiveFixListener liveFixListener;
     private double animLat = 0;
     private double animLon = 0;
     private double animTargetLat = 0;
@@ -237,6 +246,7 @@ public class NativeMapView extends View {
     private final Paint markerWhitePaint = new Paint();
     private final Paint highlightPaint = new Paint();
     private final Paint maxPinPaint = new Paint();
+    private final Paint destPinPaint = new Paint();
     private final Paint dotPaint = new Paint();
     private final Paint dotStrokePaint = new Paint();
     private final Paint labelFillPaint = new Paint();
@@ -333,6 +343,9 @@ public class NativeMapView extends View {
         maxPinPaint.setStyle(Paint.Style.FILL);
         maxPinPaint.setColor(0xFFF59E0B);
         maxPinPaint.setAntiAlias(true);
+        destPinPaint.setStyle(Paint.Style.FILL);
+        destPinPaint.setColor(0xFFDC2626);
+        destPinPaint.setAntiAlias(true);
         dotPaint.setStyle(Paint.Style.FILL);
         dotPaint.setColor(0xFF2563EB);
         dotPaint.setAntiAlias(true);
@@ -369,6 +382,20 @@ public class NativeMapView extends View {
                         zoomAt(e.getX(), e.getY(),
                                 Math.min(zoom + 1, MAX_ZOOM));
                         return true;
+                    }
+
+                    @Override
+                    public void onLongPress(MotionEvent e) {
+                        // (v1.10.74 round 12) Destination
+                        // picking: a long-press drops the pin.
+                        // The panel decides whether it is
+                        // listening (pick mode / always-on).
+                        if (longPressListener != null) {
+                            double[] ll = screenToLatLon(
+                                    e.getX(), e.getY());
+                            longPressListener.onMapLongPress(
+                                    ll[0], ll[1]);
+                        }
                     }
                 });
         scaleDetector = new ScaleGestureDetector(context,
@@ -720,6 +747,32 @@ public class NativeMapView extends View {
 
     // ---- Route (detail mode, JS: showRoute / highlightRange) ----
 
+    /** Live position for routing (origin = current fix). */
+    public boolean hasLiveFix() {
+        return liveHasFix;
+    }
+
+    public double getLiveLat() {
+        return liveLat;
+    }
+
+    public double getLiveLon() {
+        return liveLon;
+    }
+
+    public double getLiveSpeedKmh() {
+        return liveSpeedKmh;
+    }
+
+    /** One callback per new GPS fix (navigation follow). */
+    public interface OnLiveFixListener {
+        void onLiveFix(double lat, double lon, double speedKmh);
+    }
+
+    public void setOnLiveFixListener(OnLiveFixListener l) {
+        liveFixListener = l;
+    }
+
     /** Show a trip route and fit it (bounds.pad(0.15)). Points are
      * [lat, lon]; breaks are segment-start indices (0 always
      * first); maxIdx is the max-speed point index (-1 = none). */
@@ -745,7 +798,104 @@ public class NativeMapView extends View {
         highlightI0 = -1;
         highlightI1 = -1;
         pendingRouteFit = false;
+        navRouteActive = false;
         invalidate();
+    }
+
+    // ---- Navigation route (v1.10.74 round 12) ----
+    // The live navigation route reuses the trip route's
+    // drawing (routePts + fitRoute) but is shown in driving
+    // mode, not detail mode. It never coexists with a trip
+    // route: entering navigation clears the detail route.
+
+    /** Show the computed navigation route and fit the whole
+     * route in view (the preview the user approved). */
+    public void setNavRoute(List<double[]> pts) {
+        routePts = pts;
+        routeBreaks = null;
+        routeMaxIdx = -1;
+        highlightI0 = -1;
+        highlightI1 = -1;
+        navRouteActive = true;
+        if (getWidth() == 0 || getHeight() == 0) {
+            pendingRouteFit = true;
+        } else {
+            fitRoute();
+        }
+        invalidate();
+    }
+
+    public void clearNavRoute() {
+        navRouteActive = false;
+        routePts = null;
+        routeBreaks = null;
+        routeMaxIdx = -1;
+        pendingRouteFit = false;
+        invalidate();
+    }
+
+    public boolean hasNavRoute() {
+        return navRouteActive && routePts != null
+                && !routePts.isEmpty();
+    }
+
+    // ---- Destination pin (v1.10.74 round 12) ----
+    // The red teardrop dropped by a map long-press (or a
+    // search hit) while picking a destination.
+
+    public void setDestPin(double lat, double lon) {
+        hasDestPin = true;
+        destPinLat = lat;
+        destPinLon = lon;
+        invalidate();
+    }
+
+    public void clearDestPin() {
+        hasDestPin = false;
+        invalidate();
+    }
+
+    public boolean hasDestPin() {
+        return hasDestPin;
+    }
+
+    /** Screen point -> [lat, lon] (inverse of
+     * latLonToScreen, through the same rotation +
+     * perspective the draw path uses). */
+    public double[] screenToLatLon(float sx, float sy) {
+        double[] w = screenToWorld(sx, sy, zoom);
+        return new double[]{
+                NativeMapMath.worldYToLat(w[1], zoom),
+                NativeMapMath.worldXToLon(w[0], zoom)};
+    }
+
+    /** Long-press on the map (destination picking). */
+    public interface OnMapLongPressListener {
+        void onMapLongPress(double lat, double lon);
+    }
+
+    public void setOnMapLongPressListener(
+            OnMapLongPressListener l) {
+        longPressListener = l;
+    }
+
+    /** Draw the destination pin (red teardrop, white rim)
+     * at its map-anchored screen point. */
+    private void drawDestPin(Canvas canvas, int tz, double camX,
+            double camY, float scale, double pivotX,
+            double pivotY) {
+        double[] p = latLonToScreen(destPinLat, destPinLon, tz,
+                camX, camY, scale, pivotX, pivotY);
+        float mx = (float) p[0];
+        float my = (float) p[1];
+        scratchPath.reset();
+        scratchPath.moveTo(mx, my + dp(13));
+        scratchPath.lineTo(mx - dp(8), my + dp(4));
+        scratchPath.lineTo(mx + dp(8), my + dp(4));
+        scratchPath.close();
+        canvas.drawPath(scratchPath, destPinPaint);
+        canvas.drawCircle(mx, my, dp(9), destPinPaint);
+        canvas.drawCircle(mx, my, dp(9), markerWhitePaint);
     }
 
     /** Highlight points[i0..i1] (speed-chart selection), amber. */
@@ -1203,6 +1353,11 @@ public class NativeMapView extends View {
             }
             invalidate();
         }
+        // (v1.10.74 round 12) Navigation follow: one callback
+        // per genuinely new fix (duplicates return early above).
+        if (liveFixListener != null) {
+            liveFixListener.onLiveFix(lat, lon, liveSpeedKmh);
+        }
     }
 
     private void stepLiveAnimation() {
@@ -1386,9 +1541,15 @@ public class NativeMapView extends View {
             drawBoundaries(canvas, tz, camX, camY, scale, pivotX, pivotY,
                     viewMinLon, viewMinLat, viewMaxLon, viewMaxLat);
         }
-        // Route (detail mode).
-        if (mode == MODE_DETAIL) {
+        // Route (detail mode, or the live navigation route
+        // in driving mode).
+        if (mode == MODE_DETAIL || navRouteActive) {
             drawRoute(canvas, tz, camX, camY, scale, pivotX, pivotY);
+        }
+        // Destination pin (round 12 picking).
+        if (hasDestPin) {
+            drawDestPin(canvas, tz, camX, camY, scale, pivotX,
+                    pivotY);
         }
         // Labels (vector base only, zoom 6+ — JS: refreshLabels).
         // (v1.10.74 round 10) Drawn INSIDE the rotated/warped

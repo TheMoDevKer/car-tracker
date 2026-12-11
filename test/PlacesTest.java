@@ -32,6 +32,33 @@ public class PlacesTest {
         check(mini.size() == 1, "empty name skipped, got " + mini.size());
         check("a\"b".equals(mini.nearest(1.5, 2.5).name),
                 "escaped quote in name parses");
+        // Search: prefix beats contains, city beats village,
+        // Latin query matches the English name.
+        java.util.List<Places.Place> hits = p.search("کرمان", 5);
+        check(!hits.isEmpty() && "کرمان".equals(hits.get(0).name),
+                "search کرمان finds Kerman first: "
+                + (hits.isEmpty() ? "-" : hits.get(0).name));
+        java.util.List<Places.Place> lat = p.search("kerman", 5);
+        check(!lat.isEmpty() && "کرمان".equals(lat.get(0).name),
+                "search kerman (Latin) finds Kerman");
+        java.util.List<Places.Place> none = p.search("zzzzqq", 5);
+        check(none.isEmpty(), "no match returns empty");
+        check(p.search("", 5).isEmpty(), "empty query returns empty");
+        check(p.search("تهران", 1).size() == 1,
+                "limit is honoured");
+        // Small synthetic list: prefix + type rank.
+        Places small = Places.parse(
+                "[{\"n\":\"آباد\",\"e\":\"Abad\",\"p\":\"village\",\"lat\":1,\"lon\":1,\"pop\":\"100\"},"
+                + "{\"n\":\"آبادان\",\"e\":\"Abadan\",\"p\":\"city\",\"lat\":2,\"lon\":2,\"pop\":\"200000\"},"
+                + "{\"n\":\"خرم‌آباد\",\"e\":\"Khorramabad\",\"p\":\"city\",\"lat\":3,\"lon\":3,\"pop\":\"300000\"}]");
+        java.util.List<Places.Place> s = small.search("آباد", 5);
+        check(s.size() == 3, "synthetic search finds 3, got " + s.size());
+        check("آباد".equals(s.get(0).name),
+                "exact match first, got " + s.get(0).name);
+        check("آبادان".equals(s.get(1).name),
+                "city prefix second, got " + s.get(1).name);
+        check("خرم‌آباد".equals(s.get(2).name),
+                "contains last, got " + s.get(2).name);
         System.out.println("PlacesTest: " + checks + " checks passed");
     }
 }

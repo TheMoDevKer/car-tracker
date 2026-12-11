@@ -28,11 +28,19 @@ public final class Places {
         public final String type; // city | town | village | hamlet
         public final double lat;
         public final double lon;
+        public final String english;
+        public final long pop;
         public Place(String name, String type, double lat, double lon) {
+            this(name, type, lat, lon, "", 0);
+        }
+        public Place(String name, String type, double lat,
+                     double lon, String english, long pop) {
             this.name = name;
             this.type = type;
             this.lat = lat;
             this.lon = lon;
+            this.english = english;
+            this.pop = pop;
         }
     }
 
@@ -40,6 +48,73 @@ public final class Places {
     private String[] types;
     private double[] lats;
     private double[] lons;
+    private String[] english;
+    private long[] pops;
+
+    /** Type rank for search: cities first. */
+    private static int typeRank(String type) {
+        if ("city".equals(type)) return 0;
+        if ("town".equals(type)) return 1;
+        if ("village".equals(type)) return 2;
+        if ("hamlet".equals(type)) return 3;
+        return 4;
+    }
+
+    /** Search by name (Persian or Latin), best first: exact
+     * name beats prefix beats contains; within a group,
+     * cities before towns before villages, then larger
+     * population first. A linear scan of 45,510 short names
+     * is fast enough to run per keystroke. Returns at most
+     * limit places. */
+    public java.util.List<Place> search(String query, int limit) {
+        java.util.List<Place> out =
+                new java.util.ArrayList<Place>();
+        if (query == null || limit <= 0) return out;
+        String q = query.trim();
+        if (q.isEmpty()) return out;
+        String qLow = q.toLowerCase(java.util.Locale.US);
+        // candidates: {tier 0 exact, 1 prefix, 2 contains, index}
+        java.util.List<int[]> cands =
+                new java.util.ArrayList<int[]>();
+        for (int i = 0; i < names.length; i++) {
+            String en = (english == null || english[i] == null)
+                    ? "" : english[i];
+            String enLow = en.toLowerCase(java.util.Locale.US);
+            int tier = -1;
+            if (names[i].equals(q)
+                    || (!en.isEmpty() && enLow.equals(qLow))) {
+                tier = 0;
+            } else if (names[i].startsWith(q)
+                    || (!en.isEmpty() && enLow.startsWith(qLow))) {
+                tier = 1;
+            } else if (names[i].indexOf(q) >= 0
+                    || (!en.isEmpty()
+                    && enLow.indexOf(qLow) >= 0)) {
+                tier = 2;
+            }
+            if (tier >= 0) cands.add(new int[]{tier, i});
+        }
+        cands.sort(new java.util.Comparator<int[]>() {
+            public int compare(int[] x, int[] y) {
+                if (x[0] != y[0]) return x[0] - y[0];
+                int tx = typeRank(types[x[1]]);
+                int ty = typeRank(types[y[1]]);
+                if (tx != ty) return tx - ty;
+                long popX = pops == null ? 0 : pops[x[1]];
+                long popY = pops == null ? 0 : pops[y[1]];
+                if (popX != popY) return popX > popY ? -1 : 1;
+                return names[x[1]].compareTo(names[y[1]]);
+            }
+        });
+        for (int i = 0; i < cands.size() && out.size() < limit; i++) {
+            int j = cands.get(i)[1];
+            out.add(new Place(names[j], types[j], lats[j],
+                    lons[j],
+                    english == null ? "" : english[j],
+                    pops == null ? 0 : pops[j]));
+        }
+        return out;
+    }
 
     public int size() {
         return names.length;
@@ -88,6 +163,8 @@ public final class Places {
         java.util.ArrayList<String> types = new java.util.ArrayList<String>();
         java.util.ArrayList<Double> lats = new java.util.ArrayList<Double>();
         java.util.ArrayList<Double> lons = new java.util.ArrayList<Double>();
+        java.util.ArrayList<String> en = new java.util.ArrayList<String>();
+        java.util.ArrayList<Long> pops = new java.util.ArrayList<Long>();
         int i = 0;
         int len = json.length();
         while (i < len) {
@@ -106,6 +183,17 @@ public final class Places {
                 types.add(type);
                 lats.add(lat);
                 lons.add(lon);
+                String english = fieldString(body, "\"e\"");
+                en.add(english == null ? "" : english);
+                String pop = fieldString(body, "\"pop\"");
+                long pv = 0;
+                if (pop != null) {
+                    try {
+                        pv = Long.parseLong(pop);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                pops.add(pv);
             }
             i = end + 1;
         }
@@ -114,6 +202,9 @@ public final class Places {
         p.types = types.toArray(new String[0]);
         p.lats = toArray(lats);
         p.lons = toArray(lons);
+        p.english = en.toArray(new String[0]);
+        p.pops = new long[pops.size()];
+        for (int k = 0; k < pops.size(); k++) p.pops[k] = pops.get(k);
         return p;
     }
 

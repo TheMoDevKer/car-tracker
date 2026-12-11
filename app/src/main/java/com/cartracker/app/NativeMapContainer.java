@@ -85,6 +85,9 @@ public class NativeMapContainer extends FrameLayout {
         void onIslandFracs(double centerFrac, double rightFrac);
         /** Base changed (e.g. raster fallback switched to vector). */
         void onBaseChanged(int base);
+        /** "مسیریابی" row tapped in the layers menu
+         * (v1.10.74 round 12): open the route panel. */
+        void onRouteRequested();
     }
 
     private final float density;
@@ -622,6 +625,28 @@ public class NativeMapContainer extends FrameLayout {
                     }
                 });
         layersPanel.addView(boundariesChk);
+        // (v1.10.74 round 12) Routing entry: a row under the
+        // layers that opens the route panel (destination
+        // search, saved places, preview, navigation).
+        View routeDivider = new View(context);
+        routeDivider.setBackgroundColor(0xFFCBD5E1);
+        layersPanel.addView(routeDivider,
+                new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        TextView routeRow = new TextView(context);
+        routeRow.setText("مسیریابی");
+        routeRow.setTextSize(15);
+        routeRow.setTextColor(0xFF0284C7);
+        routeRow.setTypeface(null, android.graphics.Typeface.BOLD);
+        routeRow.setPadding(dp(10), dp(8), dp(10), dp(8));
+        routeRow.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeLayersMenu();
+                if (listener != null) listener.onRouteRequested();
+            }
+        });
+        layersPanel.addView(routeRow);
         refreshLayersPanel();
         // (v1.10.74 round 5) Measure the menu content once
         // (its rows are static): the ScrollView's height is
