@@ -1270,5 +1270,15 @@ grep -q "public void setNavRoute" \
 grep -q "public void setDestPin" \
     app/src/main/java/com/cartracker/app/NativeMapView.java \
     || { echo "FAIL: map must expose setDestPin"; exit 1; }
+# (v1.10.74 round 12 fix) The panel is built with a null
+# listener in onCreate (the session attaches in
+# setupLiveMap) and its constructor calls setMode(HIDDEN),
+# which clears the search box and fires the TextWatcher —
+# every listener call must be null-guarded or the app
+# crashes on launch (NPE on RoutePanelView$Listener).
+if grep -qE '^[[:space:]]*listener\.on' \
+    app/src/main/java/com/cartracker/app/RoutePanelView.java; then
+    echo "FAIL: bare listener call in RoutePanelView (null listener at launch)"; exit 1;
+fi
 echo "Native rewrite guards: panel gravity/width, pager notify, HTML music/panel deleted, sorter, parse memo, dance formatter, music-active throttle, v1.10.66, v1.10.67, v1.10.68, v1.10.69, v1.10.70, v1.10.71, v1.10.72, v1.10.73"
 echo "ALL JVM TESTS PASSED"

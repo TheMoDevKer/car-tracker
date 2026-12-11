@@ -202,7 +202,7 @@ public class RoutePanelView extends FrameLayout {
             public void afterTextChanged(Editable s) {
                 searchClear.setVisibility(
                         s.length() > 0 ? VISIBLE : GONE);
-                listener.onSearchQuery(s.toString());
+                if (listener != null) listener.onSearchQuery(s.toString());
             }
         });
         searchBox.addView(searchEdit);
@@ -249,12 +249,12 @@ public class RoutePanelView extends FrameLayout {
                     holdFired = false;
                     return;
                 }
-                listener.onWorkTap();
+                if (listener != null) listener.onWorkTap();
             }
         });
         attachHold(workBtn, new Runnable() {
             public void run() {
-                listener.onWorkHold();
+                if (listener != null) listener.onWorkHold();
             }
         });
         icons.addView(workBtn);
@@ -265,19 +265,19 @@ public class RoutePanelView extends FrameLayout {
                     holdFired = false;
                     return;
                 }
-                listener.onHomeTap();
+                if (listener != null) listener.onHomeTap();
             }
         });
         attachHold(homeBtn, new Runnable() {
             public void run() {
-                listener.onHomeHold();
+                if (listener != null) listener.onHomeHold();
             }
         });
         icons.addView(homeBtn);
         listBtn = iconButton(R.drawable.ic_list, "نقاط ذخیره‌شده");
         listBtn.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
-                listener.onListTap();
+                if (listener != null) listener.onListTap();
             }
         });
         icons.addView(listBtn);
@@ -427,7 +427,7 @@ public class RoutePanelView extends FrameLayout {
                     R.drawable.ic_pin, RED,
                     new OnClickListener() {
                         public void onClick(View v) {
-                            listener.onSearchResult(p);
+                            if (listener != null) listener.onSearchResult(p);
                         }
                     }));
             if (i + 1 < n) resultsBox.addView(divider());
@@ -446,7 +446,7 @@ public class RoutePanelView extends FrameLayout {
                     "نقطهٔ ذخیره‌شده", R.drawable.ic_home, TEXT,
                     new OnClickListener() {
                         public void onClick(View v) {
-                            listener.onHomeTap();
+                            if (listener != null) listener.onHomeTap();
                         }
                     }));
         }
@@ -457,7 +457,7 @@ public class RoutePanelView extends FrameLayout {
                     "نقطهٔ ذخیره‌شده", R.drawable.ic_work, TEXT,
                     new OnClickListener() {
                         public void onClick(View v) {
-                            listener.onWorkTap();
+                            if (listener != null) listener.onWorkTap();
                         }
                     }));
         }
@@ -469,7 +469,7 @@ public class RoutePanelView extends FrameLayout {
                         "نقطهٔ ذخیره‌شده", R.drawable.ic_pin, RED,
                         new OnClickListener() {
                             public void onClick(View v) {
-                                listener.onSavedTap(p);
+                                if (listener != null) listener.onSavedTap(p);
                             }
                         }));
             }
@@ -569,7 +569,7 @@ public class RoutePanelView extends FrameLayout {
         save.setLayoutParams(sp);
         save.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
-                listener.onSavePoint();
+                if (listener != null) listener.onSavePoint();
             }
         });
         bottomCard.addView(save);
@@ -589,7 +589,7 @@ public class RoutePanelView extends FrameLayout {
         cancel.setLayoutParams(cp);
         cancel.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
-                listener.onCancelPick();
+                if (listener != null) listener.onCancelPick();
             }
         });
         bottomCard.addView(cancel);
@@ -657,7 +657,7 @@ public class RoutePanelView extends FrameLayout {
         startButton.setLayoutParams(lp);
         startButton.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
-                listener.onStartTap();
+                if (listener != null) listener.onStartTap();
             }
         });
         addView(startButton);
@@ -678,7 +678,7 @@ public class RoutePanelView extends FrameLayout {
         cancelX.setPadding(dp(10), dp(10), dp(10), dp(10));
         cancelX.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
-                listener.onPreviewCancel();
+                if (listener != null) listener.onPreviewCancel();
             }
         });
         addView(cancelX);
@@ -749,7 +749,7 @@ public class RoutePanelView extends FrameLayout {
         x.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         x.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
-                listener.onNavCancel();
+                if (listener != null) listener.onNavCancel();
             }
         });
         navBar.addView(x);
