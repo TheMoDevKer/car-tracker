@@ -93,6 +93,15 @@ public class NativeMapContainer extends FrameLayout {
     private View dot1;
     private LinearLayout handleView;
     private int lastPhoneVersion = -1;
+    /** Last size/mode the chrome was laid out for (v1.10.74
+     * fix 4): layoutChromeForMode is idempotent — it only
+     * re-places the chrome when something actually changed —
+     * so the onLayout backstop below cannot loop. -1 = never
+     * laid out. */
+    private int lastChromeWdp = -1;
+    private int lastChromeHdp = -1;
+    private boolean lastChromeDriving = false;
+    private int lastChromeIslandBottom = -1;
 
     private float swipeStartX;
     private float swipeStartY;
@@ -214,6 +223,23 @@ public class NativeMapContainer extends FrameLayout {
                 mapView.getMode() == NativeMapView.MODE_DRIVING);
     }
 
+    /** Re-apply the chrome on every layout pass (v1.10.74 fix 4):
+     * onSizeChanged alone missed a rotation — the chrome stayed
+     * laid out for the portrait size in landscape, so the
+     * bottom-anchored layers + my-location buttons sat below
+     * the container and disappeared (device report 2026-12-11
+     * 03:28). onLayout runs on every pass with the current
+     * size, and layoutChromeForMode is idempotent (see the
+     * tracking fields), so this cannot loop: the second pass
+     * sees no change and returns without touching a param. */
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r,
+            int b) {
+        super.onLayout(changed, l, t, r, b);
+        layoutChromeForMode(
+                mapView.getMode() == NativeMapView.MODE_DRIVING);
+    }
+
     /** Move one chrome view to a MapChromeLayout rect (absolute
      * top-left; the view keeps its own measured size). Null
      * rect = hidden in this mode — visibility is owned by
@@ -254,6 +280,16 @@ public class NativeMapContainer extends FrameLayout {
         if (w <= 0 || h <= 0) return;
         int mapWdp = Math.round(w / density);
         int mapHdp = Math.round(h / density);
+        // (v1.10.74 fix 4) idempotent: only re-place the chrome
+        // when the size, mode or island bottom actually changed
+        // — the onLayout backstop calls this on every pass, and
+        // without this guard its setLayoutParams calls would
+        // schedule a new layout pass forever.
+        if (mapWdp == lastChromeWdp && mapHdp == lastChromeHdp
+                && driving == lastChromeDriving
+                && islandBottomDp == lastChromeIslandBottom) {
+            return;
+        }
         MapChromeLayout.Layout l = MapChromeLayout.layout(driving,
                 mapWdp, mapHdp, islandBottomDp,
                 widthDp(myLocBtn, MapChromeLayout.MYLOC_W_DP),
@@ -265,6 +301,10 @@ public class NativeMapContainer extends FrameLayout {
         placeRect(layersBtn, l.layersBtn);
         placeRect(layersPanel, l.layersPanel);
         placeRect(phoneChip, l.phoneChip);
+        lastChromeWdp = mapWdp;
+        lastChromeHdp = mapHdp;
+        lastChromeDriving = driving;
+        lastChromeIslandBottom = islandBottomDp;
     }
 
     public void destroy() {

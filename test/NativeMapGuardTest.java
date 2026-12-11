@@ -242,6 +242,40 @@ public class NativeMapGuardTest {
                 "PmTiles parses the header coverage box");
         check(pmTiles.contains("i32le(h, 102)"),
                 "PmTiles reads minLon from header bytes 102-105");
+
+        // ---- Fix 4 (device report 2026-12-11 03:28): layers +
+        // my-location disappear in landscape — the chrome stayed
+        // laid out for the portrait size after a rotation.
+        // The container must re-apply the chrome on every layout
+        // pass (onLayout), not only onSizeChanged, and the
+        // layout must be idempotent so the backstop cannot loop.
+        check(container.contains("protected void onLayout"),
+                "container re-lays chrome out in onLayout");
+        check(container.contains("lastChromeWdp"),
+                "chrome layout tracks the last laid-out size");
+        check(container.contains("lastChromeIslandBottom"),
+                "chrome layout tracks the last island bottom");
+        check(countOccurrences(container, "layoutChromeForMode(") >= 5,
+                "layoutChromeForMode runs from setMode, island,"
+                        + " onSizeChanged, onLayout and buildChrome");
+        // Button rects are clamped into the container as a safety
+        // net; the transient layers panel is exempt.
+        String chrome = stripComments(read(
+                "app/src/main/java/com/cartracker/app/MapChromeLayout.java"));
+        check(chrome.contains("clampRect"),
+                "chrome rects are clamped into the container");
+        check(chrome.contains("clampRect(myLoc, mapWdp, mapHdp)"),
+                "my-location rect is clamped");
+        check(chrome.contains("clampRect(layers, mapWdp, mapHdp)"),
+                "layers button rect is clamped");
+        check(!chrome.contains("clampRect(panel"),
+                "layers panel stays unclamped (transient popup)");
+        // The mode swipe / Back switched tabs without showTab,
+        // so the map view kept the old mode and its chrome was
+        // laid out for the wrong mode — the mode must follow
+        // the tab there too.
+        check(main2.contains("applyLiveMode(wantTab)"),
+                "setDrivingModeUi updates the map mode");
         System.out.println("NativeMapGuardTest: " + checks
                 + " checks passed");
     }

@@ -136,8 +136,14 @@ public final class MapChromeLayout {
                     topRow + ZOOM_BTN_DP + ROW_GAP_DP,
                     EDGE_DP + ZOOM_BTN_DP,
                     topRow + 2 * ZOOM_BTN_DP + ROW_GAP_DP);
-            return new Layout(myLoc, zoomIn, zoomOut, layers, panel,
-                    null);
+            // (v1.10.74 fix 4) clamp the buttons into the box:
+            // for an absurdly short container the stack would
+            // otherwise run off the top (myLoc top -2, layers
+            // top -52 at h=100). A no-op for every real size.
+            return new Layout(clampRect(myLoc, mapWdp, mapHdp),
+                    clampRect(zoomIn, mapWdp, mapHdp),
+                    clampRect(zoomOut, mapWdp, mapHdp),
+                    clampRect(layers, mapWdp, mapHdp), panel, null);
         }
         // Normal mode: my-location bottom-right, layers + panel
         // top-left, phone chip top-right, no zoom buttons.
@@ -151,7 +157,25 @@ public final class MapChromeLayout {
                 topRow + BTN_H_DP + PANEL_GAP_DP + PANEL_H_DP);
         Rect chip = new Rect(mapWdp - EDGE_DP - chipWdp, topRow,
                 mapWdp - EDGE_DP, topRow + BTN_H_DP);
-        return new Layout(myLoc, null, null, layers, panel, chip);
+        return new Layout(clampRect(myLoc, mapWdp, mapHdp), null,
+                null, clampRect(layers, mapWdp, mapHdp), panel,
+                clampRect(chip, mapWdp, mapHdp));
+    }
+
+    /** Clamp a rect into a w x h box, keeping its size (v1.10.74
+     * fix 4): a rect computed for a taller container (e.g. the
+     * portrait size still applied after a rotation) can never
+     * place a button below the container. A rect taller/wider
+     * than the box is pinned to the top/left. The layers panel
+     * is NOT clamped (it is a transient popup, allowed to slide
+     * under the island on short screens). */
+    public static Rect clampRect(Rect r, int w, int h) {
+        if (r == null) return null;
+        int rw = r.width();
+        int rh = r.height();
+        int left = Math.max(0, Math.min(r.left, w - rw));
+        int top = Math.max(0, Math.min(r.top, h - rh));
+        return new Rect(left, top, left + rw, top + rh);
     }
 
     /** True when two rects share any area (touching edges is

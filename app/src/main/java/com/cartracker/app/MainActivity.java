@@ -3269,6 +3269,16 @@ public class MainActivity extends Activity {
                     // music page follow it the same way.
                     onDriveTabActive(wantTab == TAB_DRIVE);
                 }
+                // (v1.10.74 fix 4) the mode swipe / Back switched
+                // tabs without showTab, so the map view kept the
+                // old mode and its chrome was laid out for the
+                // wrong mode (no zoom buttons / dots / handle
+                // after a swipe into driving, no heading
+                // rotation). The mode must follow the tab,
+                // exactly as applyLiveMode does on a tab tap.
+                // setMode is idempotent, so calling it when the
+                // mode already matches is a no-op.
+                applyLiveMode(wantTab);
             }
         });
     }
