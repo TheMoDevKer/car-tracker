@@ -13,30 +13,37 @@ import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
  * Native map container (v1.10.74, native-map branch): a FrameLayout
  * holding the {@link NativeMapView} plus all the map chrome that
  * livemap.html rendered as DOM: layers button + panel, "my
- * location" button, zoom +/- buttons, phone chip, pager dots and
- * the music-page handle. The container is the unit MainActivity
- * moves between the map tab and the drive tab (the old shared
- * WebView's moveLiveMapTo), so all chrome moves with the map.
+ * location" button, zoom +/- buttons, phone chip and the right-edge
+ * handle. (v1.10.74 round 5) The container lives ONLY in the
+ * driving tab now, full width — the map tab was deleted and the
+ * music player + info panel + queue list are a tab of their own,
+ * so there is no music page inside this container any more and
+ * no pager (dots) to mirror. The handle (‹ پنل, 36x120 dp)
+ * toggles the driving tab's slide-in info-panel menu instead.
  *
  * Behaviour ported from livemap.html:
  * - layers panel: 4 base rows (آفلاین (OSM) / OSM آنلاین /
  *   خیابان (Esri) / ماهواره (Esri)), vector row disabled without
  *   an offline map, boundaries checkbox (تقسیمات استانی و
  *   شهرستانی, default off), panel state refreshed on every
- *   change (including the raster-error fallback).
+ *   change (including the raster-error fallback). (Round 5) The
+ *   panel is a ScrollView capped to the visible height, so the
+ *   whole menu shows in landscape; a tap anywhere outside it
+ *   dismisses it.
  * - phone chip: shown only when a phone is connected (hidden in
  *   driving mode — the native drive panel renders it there),
  *   polled every 2 s, operator + network + signal + battery.
- * - pager dots (driving only, bottom centre) and the right-edge
- *   handle (‹ موزیک, 36x120 dp): tap opens the music page; the
- *   map buttons hide while the music page shows.
+ * - map buttons are icon-only now (round 5): my-location,
+ *   layers and zoom carry drawables, no text labels.
  * - mode swipe: 28 dp screen edges (left edge in normal mode,
  *   right edge in driving mode), 24 dp to arm, 60 dp to flip,
  *   horizontal-dominant (|dx| > |dy| x 1.5), with the v1.10.13
@@ -53,10 +60,10 @@ public class NativeMapContainer extends FrameLayout {
     private static final float SWIPE_MIN_DP = 60;
 
     public interface Listener {
-        /** Handle tapped / dots tapped: show the music page. */
-        void onRequestMusicPage();
-        /** Dot 0 tapped: back to the map page. */
-        void onRequestMapPage();
+        /** Handle tapped: toggle the driving tab's slide-in
+         * info-panel menu (round 5 — the handle used to open
+         * the music page, which is a tab of its own now). */
+        void onRequestPanelMenu();
         /** Mode swipe settled: "driving" or "normal". */
         void onModeSwipe(String mode);
         /** Map rect changed (island position). */
@@ -70,7 +77,6 @@ public class NativeMapContainer extends FrameLayout {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private Listener listener;
-    private boolean musicPageVisible = false;
     private boolean settling = false;
     /** Bottom edge of the Hyper Island (dp from the container's
      * top), measured by MainActivity and reported here — the
@@ -80,18 +86,40 @@ public class NativeMapContainer extends FrameLayout {
      * first measurement arrives. */
     private int islandBottomDp;
 
-    private TextView layersBtn;
+    /** (v1.10.74 round 5) The map buttons are icon-only now
+     * (no text labels): my-location, layers and zoom are
+     * ImageButtons with the ic_* drawables. */
+    private ImageButton layersBtn;
+    /** Layers menu content (rows + checkbox). Its parent is
+     * layersScroll (the positioned, scrollable popup); the
+     * content itself is never positioned directly. */
     private LinearLayout layersPanel;
+    /** (v1.10.74 round 5) The layers menu is a ScrollView
+     * wrapping layersPanel, capped to the visible height
+     * (MapChromeLayout.layersMenuMaxHeightDp) so the whole
+     * menu shows in landscape. */
+    private ScrollView layersScroll;
+    /** (v1.10.74 round 5) Transparent full-container overlay
+     * shown while the layers menu is open: any tap outside
+     * the menu (or the buttons, which sit above it) dismisses
+     * the menu. GONE otherwise, so the map stays touchable. */
+    private View layersDismissOverlay;
+    /** Measured natural height (dp) of the layers menu content
+     * — the menu is min(content, max height), so in portrait
+     * it shows whole with no empty space. */
+    private int layersMenuContentHdp;
     private TextView[] baseRows = new TextView[4];
     private CheckBox boundariesChk;
-    private TextView myLocBtn;
-    private TextView zoomInBtn;
-    private TextView zoomOutBtn;
+    private ImageButton myLocBtn;
+    private ImageButton zoomInBtn;
+    private ImageButton zoomOutBtn;
     private TextView phoneChip;
-    private LinearLayout dotsView;
-    private View dot0;
-    private View dot1;
     private LinearLayout handleView;
+    /** The handle's chevron (‹ closed / › menu open) and its
+     * layout params (the right margin slides the handle left
+     * of the open panel menu so it stays tappable). */
+    private TextView chevronView;
+    private LayoutParams handleLp;
     private int lastPhoneVersion = -1;
     /** Last size/mode the chrome was laid out for (v1.10.74
      * fix 4): layoutChromeForMode is idempotent — it only
@@ -164,41 +192,79 @@ public class NativeMapContainer extends FrameLayout {
     public void setMode(int mode) {
         mapView.setMode(mode);
         boolean driving = mode == NativeMapView.MODE_DRIVING;
-        dotsView.setVisibility(driving ? View.VISIBLE : View.GONE);
-        handleView.setVisibility(
-                driving && !musicPageVisible ? View.VISIBLE : View.GONE);
         if (driving) phoneChip.setVisibility(View.GONE);
+        // A mode change closes the layers menu (its anchor
+        // moves to the other mode's position).
+        closeLayersMenu();
         layoutChromeForMode(driving);
         refreshMapButtons();
     }
 
-    /** Mirror the pager: page 1 = music page showing. */
-    public void setMusicPageVisible(boolean visible) {
-        musicPageVisible = visible;
-        dot0.setBackgroundDrawable(dotDrawable(visible ? 0 : 1));
-        dot1.setBackgroundDrawable(dotDrawable(visible ? 1 : 0));
-        refreshMapButtons();
+    /** (v1.10.74 round 5) The driving tab's slide-in info
+     * panel is open or closed: the handle's chevron flips
+     * (‹ closed / › open) and the handle slides left of the
+     * open panel so it stays tappable to close it. Called by
+     * MainActivity, which owns the menu state. */
+    public void setPanelMenuOpen(boolean open, int panelWpx) {
+        if (chevronView != null) {
+            chevronView.setText(open ? "›" : "‹");
+        }
+        if (handleView != null && handleLp != null) {
+            handleLp.rightMargin = open ? panelWpx : 0;
+            handleView.setLayoutParams(handleLp);
+        }
     }
 
+    /** (v1.10.74 round 5) Forward the slide-in panel's width
+     * to the map view (0 when closed) so the island fracs
+     * centre on the visible map. */
+    public void setPanelOverlayWidthPx(int w) {
+        mapView.setPanelOverlayWidthPx(w);
+    }
+
+    /** True while the layers menu is open. */
+    public boolean isLayersMenuOpen() {
+        return layersScroll != null
+                && layersScroll.getVisibility() == View.VISIBLE;
+    }
+
+    /** Open the layers menu (shows the dismiss overlay too). */
+    public void openLayersMenu() {
+        if (layersScroll == null) return;
+        refreshLayersPanel();
+        layersScroll.setVisibility(View.VISIBLE);
+        if (layersDismissOverlay != null) {
+            layersDismissOverlay.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** Close the layers menu (hides the dismiss overlay too). */
+    public void closeLayersMenu() {
+        if (layersScroll != null) {
+            layersScroll.setVisibility(View.GONE);
+        }
+        if (layersDismissOverlay != null) {
+            layersDismissOverlay.setVisibility(View.GONE);
+        }
+    }
+
+    /** (v1.10.74 round 5) The map buttons are ALWAYS visible
+     * now: the old music-page gate is gone with the music page
+     * (it lived in the driving tab and hid these buttons while
+     * the page showed — the round-5 landscape report, where
+     * the map stayed visible but the buttons were gone, was
+     * that gate's flag outliving the page). The zoom buttons
+     * exist only in driving mode (HTML: display:none in normal
+     * mode — Leaflet's own control was the zoom UI there; here
+     * pinch / double-tap zoom). The handle is driving-only. */
     private void refreshMapButtons() {
-        boolean hide = musicPageVisible
-                && mapView.getMode() == NativeMapView.MODE_DRIVING;
         boolean driving = mapView.getMode() == NativeMapView.MODE_DRIVING;
-        int v = hide ? View.GONE : View.VISIBLE;
-        layersBtn.setVisibility(v);
-        myLocBtn.setVisibility(v);
-        // Custom zoom buttons exist only in driving mode (HTML:
-        // display:none in normal mode — Leaflet's own control was
-        // the zoom UI there; here pinch / double-tap zoom).
-        int zv = (driving && !hide) ? View.VISIBLE : View.GONE;
+        layersBtn.setVisibility(View.VISIBLE);
+        myLocBtn.setVisibility(View.VISIBLE);
+        int zv = driving ? View.VISIBLE : View.GONE;
         zoomInBtn.setVisibility(zv);
         zoomOutBtn.setVisibility(zv);
-        handleView.setVisibility(
-                mapView.getMode() == NativeMapView.MODE_DRIVING && !hide
-                        ? View.VISIBLE : View.GONE);
-        if (layersPanel.getVisibility() == View.VISIBLE && hide) {
-            layersPanel.setVisibility(View.GONE);
-        }
+        handleView.setVisibility(driving ? View.VISIBLE : View.GONE);
     }
 
     /** Island bottom edge measured by MainActivity (dp from the
@@ -231,13 +297,17 @@ public class NativeMapContainer extends FrameLayout {
      * 03:28). onLayout runs on every pass with the current
      * size, and layoutChromeForMode is idempotent (see the
      * tracking fields), so this cannot loop: the second pass
-     * sees no change and returns without touching a param. */
+     * sees no change and returns without touching a param.
+     * (Round 5) Button visibility is re-evaluated here too,
+     * so a layout pass can never leave the buttons hidden
+     * after a state change the visibility gate missed. */
     @Override
     protected void onLayout(boolean changed, int l, int t, int r,
             int b) {
         super.onLayout(changed, l, t, r, b);
         layoutChromeForMode(
                 mapView.getMode() == NativeMapView.MODE_DRIVING);
+        refreshMapButtons();
     }
 
     /** Move one chrome view to a MapChromeLayout rect (absolute
@@ -299,8 +369,36 @@ public class NativeMapContainer extends FrameLayout {
         placeRect(zoomInBtn, l.zoomIn);
         placeRect(zoomOutBtn, l.zoomOut);
         placeRect(layersBtn, l.layersBtn);
-        placeRect(layersPanel, l.layersPanel);
         placeRect(phoneChip, l.phoneChip);
+        // (v1.10.74 round 5) The layers menu is the ScrollView
+        // wrapping layersPanel — its height is min(content,
+        // visible space) so the whole menu shows in landscape
+        // and scrolls when it cannot fit. The layout's panel
+        // rect is only the anchor: in driving mode the menu's
+        // BOTTOM sits above the layers button; in normal mode
+        // its TOP sits below it.
+        if (layersScroll != null && l.layersPanel != null) {
+            int maxH = MapChromeLayout.layersMenuMaxHeightDp(driving,
+                    mapHdp, islandBottomDp, l.layersBtn);
+            int menuH = Math.min(layersMenuContentHdp, maxH);
+            if (menuH <= 0) menuH = maxH;
+            LayoutParams slp =
+                    (LayoutParams) layersScroll.getLayoutParams();
+            slp.width = dp(MapChromeLayout.PANEL_W_DP);
+            slp.height = dp(menuH);
+            slp.gravity = Gravity.TOP | Gravity.LEFT;
+            slp.leftMargin = Math.round(l.layersPanel.left * density);
+            if (driving) {
+                slp.topMargin = Math.round(
+                        (l.layersPanel.bottom - menuH) * density);
+            } else {
+                slp.topMargin = Math.round(
+                        l.layersPanel.top * density);
+            }
+            slp.rightMargin = 0;
+            slp.bottomMargin = 0;
+            layersScroll.setLayoutParams(slp);
+        }
         lastChromeWdp = mapWdp;
         lastChromeHdp = mapHdp;
         lastChromeDriving = driving;
@@ -325,56 +423,76 @@ public class NativeMapContainer extends FrameLayout {
         return d;
     }
 
-    private GradientDrawable dotDrawable(int active) {
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(active == 1 ? Color.WHITE
-                : Color.argb(115, 255, 255, 255));
-        d.setStroke(dp(1), Color.argb(178, 255, 255, 255));
-        return d;
-    }
-
     private void buildChrome(Context context) {
+        // (v1.10.74 round 5) Tap-outside-to-dismiss overlay for
+        // the layers menu: added FIRST (right above the map), so
+        // it sits below the buttons and the menu — taps on the
+        // map dismiss the menu, taps on the buttons/menu still
+        // reach them. GONE while the menu is closed, so the map
+        // stays touchable.
+        layersDismissOverlay = new View(context);
+        layersDismissOverlay.setVisibility(View.GONE);
+        addView(layersDismissOverlay, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        layersDismissOverlay.setOnClickListener(
+                new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        closeLayersMenu();
+                    }
+                });
+
         // Layers button (JS: .layers-btn — top-left in normal
-        // mode, bottom-left in driving mode). Positioned by
-        // layoutChromeForMode (MapChromeLayout); the margins
-        // here are placeholders until the first layout pass.
-        layersBtn = new TextView(context);
-        layersBtn.setText("لایه‌ها");
-        layersBtn.setTextSize(15);
-        layersBtn.setTextColor(0xFF0F172A);
-        layersBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+        // mode, bottom-left in driving mode). (Round 5) icon-only:
+        // no text label, just the layers drawable on the white
+        // pill. Positioned by layoutChromeForMode
+        // (MapChromeLayout); the margins here are placeholders
+        // until the first layout pass.
+        layersBtn = new ImageButton(context);
+        layersBtn.setImageResource(R.drawable.ic_layers);
+        layersBtn.setScaleType(
+                android.widget.ImageView.ScaleType.CENTER_INSIDE);
         layersBtn.setBackgroundDrawable(roundedBg(Color.WHITE, 10,
                 0xFFCBD5E1, 1));
-        layersBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        layersBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
         LayoutParams lp = new LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
+                dp(MapChromeLayout.ICON_BTN_DP),
+                dp(MapChromeLayout.ICON_BTN_DP));
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         addView(layersBtn, lp);
         layersBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                boolean show = layersPanel.getVisibility() != View.VISIBLE;
-                layersPanel.setVisibility(show ? View.VISIBLE : View.GONE);
-                if (show) refreshLayersPanel();
+                if (isLayersMenuOpen()) {
+                    closeLayersMenu();
+                } else {
+                    openLayersMenu();
+                }
             }
         });
 
         // Layers panel (JS: .layers-panel — below its button in
-        // normal mode, above it in driving mode). Positioned by
-        // layoutChromeForMode.
+        // normal mode, above it in driving mode). (Round 5) The
+        // content lives in a ScrollView capped to the visible
+        // height (layoutChromeForMode), so the whole menu shows
+        // in landscape and scrolls when it cannot fit.
+        layersScroll = new ScrollView(context);
+        layersScroll.setBackgroundDrawable(roundedBg(Color.WHITE, 12,
+                0xFFCBD5E1, 1));
+        layersScroll.setVisibility(View.GONE);
+        LayoutParams slp = new LayoutParams(
+                dp(MapChromeLayout.PANEL_W_DP),
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.gravity = Gravity.TOP | Gravity.LEFT;
+        addView(layersScroll, slp);
         layersPanel = new LinearLayout(context);
         layersPanel.setOrientation(LinearLayout.VERTICAL);
-        layersPanel.setBackgroundDrawable(roundedBg(Color.WHITE, 12,
-                0xFFCBD5E1, 1));
         layersPanel.setPadding(dp(12), dp(10), dp(12), dp(10));
-        layersPanel.setVisibility(View.GONE);
-        LayoutParams plp = new LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.gravity = Gravity.TOP | Gravity.LEFT;
-        addView(layersPanel, plp);
+        layersScroll.addView(layersPanel,
+                new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView title = new TextView(context);
         title.setText("لایه‌های نقشه");
         title.setTextSize(15);
@@ -423,47 +541,67 @@ public class NativeMapContainer extends FrameLayout {
                 });
         layersPanel.addView(boundariesChk);
         refreshLayersPanel();
+        // (v1.10.74 round 5) Measure the menu content once
+        // (its rows are static): the ScrollView's height is
+        // min(content, visible space), so in portrait the menu
+        // shows whole with no empty box under it.
+        layersPanel.measure(
+                View.MeasureSpec.makeMeasureSpec(
+                        dp(MapChromeLayout.PANEL_W_DP),
+                        View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,
+                        View.MeasureSpec.UNSPECIFIED));
+        layersMenuContentHdp = Math.round(
+                layersPanel.getMeasuredHeight() / density);
 
         // "My location" button (JS: .myloc-btn — bottom-right in
         // normal mode, bottom-left in driving mode; above the
         // seek bar, never under the top-centre Hyper Island).
-        // Positioned by layoutChromeForMode.
-        myLocBtn = new TextView(context);
-        myLocBtn.setText("مکان من");
-        myLocBtn.setTextSize(15);
-        myLocBtn.setTextColor(0xFF0F172A);
-        myLocBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+        // (Round 5) icon-only: no text label, just the
+        // crosshair drawable on the white pill. Positioned by
+        // layoutChromeForMode.
+        myLocBtn = new ImageButton(context);
+        myLocBtn.setImageResource(R.drawable.ic_my_location);
+        myLocBtn.setScaleType(
+                android.widget.ImageView.ScaleType.CENTER_INSIDE);
         myLocBtn.setBackgroundDrawable(roundedBg(Color.WHITE, 10,
                 0xFFCBD5E1, 1));
-        myLocBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        myLocBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
         LayoutParams mlp = new LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
+                dp(MapChromeLayout.ICON_BTN_DP),
+                dp(MapChromeLayout.ICON_BTN_DP));
         mlp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
         addView(myLocBtn, mlp);
         myLocBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                // A tap anywhere else dismisses the layers menu.
+                closeLayersMenu();
                 mapView.recenterToCar();
             }
         });
 
         // Zoom +/- buttons (JS: .zoom-btn — driving mode only,
         // top-left below the island; pinch / double-tap zoom in
-        // normal mode). Positioned by layoutChromeForMode
-        // (MapChromeLayout); the margins here are placeholders
-        // until the first layout pass.
-        zoomInBtn = makeZoomButton(context, "+");
-        zoomOutBtn = makeZoomButton(context, "−");
+        // normal mode). (Round 5) icon-only: the plus/minus
+        // drawables instead of text. Positioned by
+        // layoutChromeForMode (MapChromeLayout); the margins
+        // here are placeholders until the first layout pass.
+        zoomInBtn = makeZoomButton(context, R.drawable.ic_zoom_in);
+        zoomOutBtn = makeZoomButton(context, R.drawable.ic_zoom_out);
         zoomInBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                // A tap anywhere else dismisses the layers menu.
+                closeLayersMenu();
                 mapView.zoomIn();
             }
         });
         zoomOutBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                // A tap anywhere else dismisses the layers menu.
+                closeLayersMenu();
                 mapView.zoomOut();
             }
         });
@@ -487,42 +625,12 @@ public class NativeMapContainer extends FrameLayout {
         clp.gravity = Gravity.TOP | Gravity.LEFT;
         addView(phoneChip, clp);
 
-        // Pager dots (JS: #pagerDots — driving only, bottom 12,
-        // centred, 12 px dots, active white).
-        dotsView = new LinearLayout(context);
-        dotsView.setOrientation(LinearLayout.HORIZONTAL);
-        dotsView.setVisibility(View.GONE);
-        LayoutParams dlp = new LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.bottomMargin = dp(12);
-        dlp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        addView(dotsView, dlp);
-        dot0 = new View(context);
-        dot0.setBackgroundDrawable(dotDrawable(1));
-        LinearLayout.LayoutParams d0lp = new LinearLayout.LayoutParams(
-                dp(12), dp(12));
-        d0lp.rightMargin = dp(10);
-        dotsView.addView(dot0, d0lp);
-        dot0.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (listener != null) listener.onRequestMapPage();
-            }
-        });
-        dot1 = new View(context);
-        dot1.setBackgroundDrawable(dotDrawable(0));
-        dotsView.addView(dot1, new LinearLayout.LayoutParams(
-                dp(12), dp(12)));
-        dot1.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (listener != null) listener.onRequestMusicPage();
-            }
-        });
-
         // Handle (JS: #pagerHandle — driving only, right edge,
-        // vertically centred, 36x120, ‹ موزیک).
+        // vertically centred, 36x120). (Round 5) It toggles the
+        // driving tab's slide-in info-panel menu now — «پنل»,
+        // chevron ‹ closed / › open — instead of the music page,
+        // which is a tab of its own. Opening the panel menu also
+        // dismisses the layers menu.
         handleView = new LinearLayout(context);
         handleView.setOrientation(LinearLayout.VERTICAL);
         handleView.setGravity(Gravity.CENTER);
@@ -532,18 +640,18 @@ public class NativeMapContainer extends FrameLayout {
         hBg.setCornerRadii(radii);
         handleView.setBackgroundDrawable(hBg);
         handleView.setVisibility(View.GONE);
-        LayoutParams hlp = new LayoutParams(dp(36), dp(120));
-        hlp.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
-        addView(handleView, hlp);
-        TextView chevron = new TextView(context);
-        chevron.setText("‹");
-        chevron.setTextSize(20);
-        chevron.setTextColor(Color.WHITE);
-        chevron.setTypeface(null, android.graphics.Typeface.BOLD);
-        chevron.setGravity(Gravity.CENTER);
-        handleView.addView(chevron);
+        handleLp = new LayoutParams(dp(36), dp(120));
+        handleLp.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
+        addView(handleView, handleLp);
+        chevronView = new TextView(context);
+        chevronView.setText("‹");
+        chevronView.setTextSize(20);
+        chevronView.setTextColor(Color.WHITE);
+        chevronView.setTypeface(null, android.graphics.Typeface.BOLD);
+        chevronView.setGravity(Gravity.CENTER);
+        handleView.addView(chevronView);
         TextView handleLabel = new TextView(context);
-        handleLabel.setText("موزیک");
+        handleLabel.setText("پنل");
         handleLabel.setTextSize(15);
         handleLabel.setTextColor(Color.WHITE);
         handleLabel.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -552,7 +660,8 @@ public class NativeMapContainer extends FrameLayout {
         handleView.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (listener != null) listener.onRequestMusicPage();
+                closeLayersMenu();
+                if (listener != null) listener.onRequestPanelMenu();
             }
         });
         // Initial chrome geometry (normal mode); setMode re-lays
@@ -561,15 +670,14 @@ public class NativeMapContainer extends FrameLayout {
         refreshMapButtons();
     }
 
-    private TextView makeZoomButton(Context context, String text) {
-        TextView b = new TextView(context);
-        b.setText(text);
-        b.setTextSize(20);
-        b.setTextColor(0xFF0F172A);
-        b.setTypeface(null, android.graphics.Typeface.BOLD);
-        b.setGravity(Gravity.CENTER);
+    private ImageButton makeZoomButton(Context context, int drawableRes) {
+        ImageButton b = new ImageButton(context);
+        b.setImageResource(drawableRes);
+        b.setScaleType(
+                android.widget.ImageView.ScaleType.CENTER_INSIDE);
         b.setBackgroundDrawable(roundedBg(Color.WHITE, 10,
                 0xFFCBD5E1, 1));
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
         LayoutParams lp = new LayoutParams(dp(44), dp(44));
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         addView(b, lp);
@@ -724,15 +832,14 @@ public class NativeMapContainer extends FrameLayout {
             return mode == NativeMapView.MODE_NORMAL;
         }
         if (x >= getWidth() - dp(SWIPE_EDGE_DP)) {
-            return mode == NativeMapView.MODE_DRIVING
-                    && !musicPageVisible;
+            return mode == NativeMapView.MODE_DRIVING;
         }
         return false;
     }
 
     private boolean isInsideChrome(float x, float y) {
-        View[] chrome = { layersBtn, layersPanel, myLocBtn, zoomInBtn,
-                zoomOutBtn, handleView, dotsView, phoneChip };
+        View[] chrome = { layersBtn, layersScroll, myLocBtn, zoomInBtn,
+                zoomOutBtn, handleView, phoneChip };
         for (View v : chrome) {
             if (v == null || v.getVisibility() != View.VISIBLE) continue;
             int[] loc = new int[2];

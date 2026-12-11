@@ -27,8 +27,12 @@ package com.cartracker.app;
  * The layers PANEL is a transient popup and is exempt from the
  * island rule: on the 400 dp-tall head unit in driving mode
  * its top slides under the island (same as the old HTML page)
- * — only its title is covered, never the option rows. The
- * test asserts the buttons only, never the panel.
+ * — only its title is covered, never the option rows. (v1.10.74
+ * round 5: the panel is a ScrollView capped by
+ * layersMenuMaxHeightDp, so on short landscape screens it
+ * scrolls instead of being cut off — the whole menu stays
+ * reachable.) The test asserts the buttons only, never the
+ * panel.
  *
  * Pure Java, no Android imports — covered by
  * MapChromeLayoutTest. All values are dp, in container
@@ -40,7 +44,10 @@ public final class MapChromeLayout {
 
     /** Zoom buttons are 44x44 dp (HTML .zoom-btn). */
     public static final int ZOOM_BTN_DP = 44;
-    /** my-location / layers / chip height (15 sp text + padding). */
+    /** (v1.10.74 round 5) my-location / layers are icon-only
+     * buttons now (no text): 44x44 dp squares, like zoom. */
+    public static final int ICON_BTN_DP = 44;
+    /** Phone chip height (15 sp text + padding). */
     public static final int BTN_H_DP = 38;
     /** Gap between stacked chrome rows. */
     public static final int ROW_GAP_DP = 12;
@@ -48,13 +55,21 @@ public final class MapChromeLayout {
     public static final int EDGE_DP = 10;
     /** Gap between the layers button and its panel. */
     public static final int PANEL_GAP_DP = 10;
+    /** (v1.10.74 round 5) the layers menu is a ScrollView
+     * capped to this minimum usable height (dp) even when the
+     * space above/below its button is smaller — the menu
+     * scrolls instead of being cut off, so every row stays
+     * reachable (on a very short screen its top may slide
+     * under the island, as the old HTML panel did). */
+    public static final int MIN_MENU_H_DP = 120;
 
     /** Width estimates (dp) for wrap_content chrome — deliberate
      * over-estimates, so a view narrower than its rect never
-     * reaches into a neighbour. Real widths: myLoc ~85, layers
-     * ~75, chip varies (~150-250). */
-    public static final int MYLOC_W_DP = 110;
-    public static final int LAYERS_W_DP = 100;
+     * reaches into a neighbour. Real widths: chip varies
+     * (~150-250). myLoc / layers are icon buttons now, exactly
+     * ICON_BTN_DP wide. */
+    public static final int MYLOC_W_DP = ICON_BTN_DP;
+    public static final int LAYERS_W_DP = ICON_BTN_DP;
     public static final int CHIP_W_DP = 260;
     /** Layers panel size estimate (wrap_content, ~220x230). */
     public static final int PANEL_W_DP = 220;
@@ -122,10 +137,10 @@ public final class MapChromeLayout {
             // panel (panel may slide under the island on the
             // short head-unit screen — transient, see the class
             // comment; its rows stay reachable).
-            Rect myLoc = new Rect(EDGE_DP, bottomEdge - BTN_H_DP,
+            Rect myLoc = new Rect(EDGE_DP, bottomEdge - ICON_BTN_DP,
                     EDGE_DP + myLocWdp, bottomEdge);
             Rect layers = new Rect(EDGE_DP,
-                    myLoc.top - ROW_GAP_DP - BTN_H_DP,
+                    myLoc.top - ROW_GAP_DP - ICON_BTN_DP,
                     EDGE_DP + layersWdp, myLoc.top - ROW_GAP_DP);
             Rect panel = new Rect(EDGE_DP,
                     layers.top - ROW_GAP_DP - PANEL_H_DP,
@@ -148,18 +163,42 @@ public final class MapChromeLayout {
         // Normal mode: my-location bottom-right, layers + panel
         // top-left, phone chip top-right, no zoom buttons.
         Rect myLoc = new Rect(mapWdp - EDGE_DP - myLocWdp,
-                bottomEdge - BTN_H_DP, mapWdp - EDGE_DP, bottomEdge);
+                bottomEdge - ICON_BTN_DP, mapWdp - EDGE_DP, bottomEdge);
         Rect layers = new Rect(EDGE_DP, topRow,
-                EDGE_DP + layersWdp, topRow + BTN_H_DP);
+                EDGE_DP + layersWdp, topRow + ICON_BTN_DP);
         Rect panel = new Rect(EDGE_DP,
-                topRow + BTN_H_DP + PANEL_GAP_DP,
+                topRow + ICON_BTN_DP + PANEL_GAP_DP,
                 EDGE_DP + PANEL_W_DP,
-                topRow + BTN_H_DP + PANEL_GAP_DP + PANEL_H_DP);
+                topRow + ICON_BTN_DP + PANEL_GAP_DP + PANEL_H_DP);
         Rect chip = new Rect(mapWdp - EDGE_DP - chipWdp, topRow,
                 mapWdp - EDGE_DP, topRow + BTN_H_DP);
         return new Layout(clampRect(myLoc, mapWdp, mapHdp), null,
                 null, clampRect(layers, mapWdp, mapHdp), panel,
                 clampRect(chip, mapWdp, mapHdp));
+    }
+
+    /** Max height (dp) the layers menu may take without leaving
+     * the visible area (v1.10.74 round 5): in driving mode it
+     * opens UPWARD from the layers button — the space between
+     * the island's bottom edge and the button's top; in normal
+     * mode DOWNWARD — the space between the button's bottom and
+     * the seek-bar strip. The menu is a ScrollView, so content
+     * taller than this scrolls instead of being cut off (the
+     * round-5 landscape report: the whole menu was not shown).
+     * The container caps the menu at min(content height, this).
+     * layersBtn is the button's rect from layout(). */
+    public static int layersMenuMaxHeightDp(boolean driving,
+            int mapHdp, int islandBottomDp, Rect layersBtn) {
+        int topRow = islandBottomDp + IslandLayout.CHROME_GAP_DP;
+        int bottomLimit = mapHdp - IslandLayout.chromeBottomMarginDp();
+        int avail;
+        if (driving) {
+            avail = layersBtn.top - ROW_GAP_DP - topRow;
+        } else {
+            avail = bottomLimit
+                    - (layersBtn.bottom + PANEL_GAP_DP);
+        }
+        return Math.max(MIN_MENU_H_DP, avail);
     }
 
     /** Clamp a rect into a w x h box, keeping its size (v1.10.74

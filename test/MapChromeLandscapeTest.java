@@ -9,13 +9,17 @@ import com.cartracker.app.MapChromeLayout;
  * for every real size — so the bug is the rotation re-layout
  * being missed: chrome laid out for the portrait size stays
  * applied in landscape. In driving mode both buttons are
- * bottom-anchored, so portrait rects put myLoc at y 858..896
- * and layers at 808..846 in a 418-dp-tall landscape container
+ * bottom-anchored, so portrait rects put myLoc at y 852..896
+ * and layers at 796..840 in a 418-dp-tall landscape container
  * — both off-screen (in normal mode only myLoc would vanish,
  * so the user was in driving mode). The fix re-applies the
  * chrome on every layout pass (the container's onLayout, not
  * just onSizeChanged) and clamps button rects into the
- * container as a safety net.
+ * container as a safety net. (v1.10.74 round 5) The driving
+ * container is FULL width now (the map tab was deleted), so
+ * the landscape cases use the full screen width; the
+ * full-width driving case is also covered by
+ * Round5RestructureTest.
  *
  * Real container sizes used here (not full-screen heights):
  * phone 1220x2712 px, density 2.75 — screen 986x443 dp in
@@ -35,18 +39,17 @@ public class MapChromeLandscapeTest {
     }
 
     /** Island rect (dp, container coordinates) — same formulas
-     * as MapChromeLayoutTest. */
+     * as MapChromeLayoutTest. (Round 5) The map is full width
+     * in both modes now, so the island is centred on 0.5 with
+     * right edge 1.0 in both modes. */
     static MapChromeLayout.Rect islandRect(int screenWpx, float density,
-            boolean driving, float fontScale) {
-        int mapWpx = driving ? screenWpx * 75 / 100 : screenWpx;
-        int ticker = IslandLayout.tickerWidthDpForMap(density, mapWpx,
-                true);
+            float fontScale) {
+        int ticker = IslandLayout.tickerWidthDpForMap(density,
+                screenWpx, true);
         int islandWpx = IslandLayout.islandWidthPx(density, ticker,
                 true);
-        double centreFrac = driving ? 0.375 : 0.5;
-        double mapRightFrac = driving ? 0.75 : 1.0;
         int leftPx = IslandLayout.islandLeftPx(screenWpx, islandWpx,
-                centreFrac, mapRightFrac);
+                0.5, 1.0);
         int leftDp = Math.round(leftPx / density);
         int rightDp = Math.round((leftPx + islandWpx) / density);
         return new MapChromeLayout.Rect(leftDp,
@@ -66,7 +69,8 @@ public class MapChromeLandscapeTest {
             int screenHpx, float density, boolean driving) {
         int screenWdp = Math.round(screenWpx / density);
         int screenHdp = Math.round(screenHpx / density);
-        int mapWdp = driving ? screenWdp * 75 / 100 : screenWdp;
+        // (Round 5) The driving container is full width now.
+        int mapWdp = screenWdp;
         // Real container height: screen minus status bar (~25 dp)
         // minus tab bar (~60 dp, hidden in driving mode) minus
         // the 1 dp divider.
@@ -78,7 +82,7 @@ public class MapChromeLandscapeTest {
                 MapChromeLayout.MYLOC_W_DP, MapChromeLayout.LAYERS_W_DP,
                 MapChromeLayout.CHIP_W_DP);
         MapChromeLayout.Rect island = islandRect(screenWpx, density,
-                driving, fontScale);
+                fontScale);
         MapChromeLayout.Rect seek = seekRect(mapWdp, mapHdp);
         check(l.myLoc != null, name + ": my-location exists");
         check(l.layersBtn != null, name + ": layers button exists");
@@ -125,52 +129,55 @@ public class MapChromeLandscapeTest {
                 MapChromeLayout.LAYERS_W_DP, MapChromeLayout.CHIP_W_DP);
         check(MapChromeLayout.inside(tiny.myLoc, 739, 100),
                 "tiny driving container: my-location clamped inside"
-                        + " (was top -2)");
+                        + " (was top -8)");
         check(MapChromeLayout.inside(tiny.layersBtn, 739, 100),
                 "tiny driving container: layers button clamped inside"
-                        + " (was top -52)");
+                        + " (was top -64)");
         MapChromeLayout.Layout tinyN = MapChromeLayout.layout(false,
                 986, 100, 63, MapChromeLayout.MYLOC_W_DP,
                 MapChromeLayout.LAYERS_W_DP, MapChromeLayout.CHIP_W_DP);
         check(MapChromeLayout.inside(tinyN.myLoc, 986, 100),
                 "tiny normal container: my-location clamped inside"
-                        + " (was top -2)");
+                        + " (was top -8)");
         check(MapChromeLayout.inside(tinyN.layersBtn, 986, 100),
                 "tiny normal container: layers button inside");
 
         // The clamp is a no-op when the rects already fit: the
         // landscape driving rects are unchanged by it.
-        MapChromeLayout.Layout l = MapChromeLayout.layout(true, 739,
+        // (Round 5) 44 dp icon buttons: myLoc 310..354,
+        // layers 254..298 (were 316..354 / 266..304 at 38 dp).
+        MapChromeLayout.Layout l = MapChromeLayout.layout(true, 986,
                 418, 63, MapChromeLayout.MYLOC_W_DP,
                 MapChromeLayout.LAYERS_W_DP, MapChromeLayout.CHIP_W_DP);
-        check(l.myLoc.top == 316 && l.myLoc.bottom == 354,
+        check(l.myLoc.top == 310 && l.myLoc.bottom == 354,
                 "clamp is a no-op for fitting rects"
-                        + " (myLoc 316..354)");
-        check(l.layersBtn.top == 266 && l.layersBtn.bottom == 304,
+                        + " (myLoc 310..354)");
+        check(l.layersBtn.top == 254 && l.layersBtn.bottom == 298,
                 "clamp is a no-op for fitting rects"
-                        + " (layers 266..304)");
+                        + " (layers 254..298)");
 
         // The reported bug, stated as geometry: portrait driving
         // rects on the landscape container — both buttons
         // off-screen. (The fix is the container re-laying out
         // on every layout pass; the clamp above is the net that
-        // keeps any stale rect on-screen.)
+        // keeps any stale rect on-screen.) (Round 5) The
+        // portrait container is full width now (443 dp).
         MapChromeLayout.Layout portrait = MapChromeLayout.layout(
-                true, 332, 960, 63, MapChromeLayout.MYLOC_W_DP,
+                true, 443, 960, 63, MapChromeLayout.MYLOC_W_DP,
                 MapChromeLayout.LAYERS_W_DP, MapChromeLayout.CHIP_W_DP);
-        check(!MapChromeLayout.inside(portrait.myLoc, 739, 418),
+        check(!MapChromeLayout.inside(portrait.myLoc, 986, 418),
                 "stale portrait myLoc rect is off-screen in"
                         + " landscape (the reported bug)");
-        check(!MapChromeLayout.inside(portrait.layersBtn, 739, 418),
+        check(!MapChromeLayout.inside(portrait.layersBtn, 986, 418),
                 "stale portrait layers rect is off-screen in"
                         + " landscape (the reported bug)");
         MapChromeLayout.Rect clampedMyLoc =
-                MapChromeLayout.clampRect(portrait.myLoc, 739, 418);
+                MapChromeLayout.clampRect(portrait.myLoc, 986, 418);
         MapChromeLayout.Rect clampedLayers =
-                MapChromeLayout.clampRect(portrait.layersBtn, 739, 418);
-        check(MapChromeLayout.inside(clampedMyLoc, 739, 418),
+                MapChromeLayout.clampRect(portrait.layersBtn, 986, 418);
+        check(MapChromeLayout.inside(clampedMyLoc, 986, 418),
                 "clamped stale myLoc rect is back on-screen");
-        check(MapChromeLayout.inside(clampedLayers, 739, 418),
+        check(MapChromeLayout.inside(clampedLayers, 986, 418),
                 "clamped stale layers rect is back on-screen");
         System.out.println("MapChromeLandscapeTest OK (" + checks
                 + " checks)");

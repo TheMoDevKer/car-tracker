@@ -163,7 +163,8 @@ public class NativeMapGuardTest {
                 "no map chrome is top-right under the island");
         check(container.contains("layoutChromeForMode"),
                 "chrome geometry is laid out per mode");
-        check(container.contains("(driving && !hide)"),
+        check(container.contains(
+                "int zv = driving ? View.VISIBLE : View.GONE;"),
                 "zoom buttons show only in driving mode");
 
         // ---- Fix 2 (device report 2026-12-11 02:45): white map
@@ -206,7 +207,10 @@ public class NativeMapGuardTest {
                 "container takes the island's measured bottom edge");
         check(container.contains("onSizeChanged"),
                 "chrome re-lays out after a rotation");
-        check(!container.contains("dp(10), dp(10)"),
+        // (Round 5) the old top-10 POSITION is gone — chrome is
+        // placed only by MapChromeLayout (see above). The
+        // dp(10) padding on the icon buttons is not a position.
+        check(!container.contains("topMargin = dp(10)"),
                 "no chrome sits at the old top-10 position");
         String main2 = stripComments(read(
                 "app/src/main/java/com/cartracker/app/MainActivity.java"));
@@ -273,8 +277,14 @@ public class NativeMapGuardTest {
         // The mode swipe / Back switched tabs without showTab,
         // so the map view kept the old mode and its chrome was
         // laid out for the wrong mode — the mode must follow
-        // the tab there too.
-        check(main2.contains("applyLiveMode(wantTab)"),
+        // the tab there too. (Round 5) setDrivingModeUi goes
+        // through showTab now, and showTab applies the mode.
+        String sdm = main2.substring(
+                main2.indexOf("private void setDrivingModeUi"),
+                main2.indexOf("protected void onDestroy"));
+        check(sdm.contains("showTab(wantTab)"),
+                "setDrivingModeUi switches tabs through showTab");
+        check(main2.contains("applyLiveMode();"),
                 "setDrivingModeUi updates the map mode");
         System.out.println("NativeMapGuardTest: " + checks
                 + " checks passed");

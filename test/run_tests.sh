@@ -3,6 +3,11 @@
 set -e
 cd "$(dirname "$0")/.."
 export PATH=~/workspace/tools/jdk17/bin:$PATH
+# (v1.10.74 round 5) The JVM default charset follows the
+# locale, and under a POSIX locale it is ASCII — FileReader
+# then mangles the Persian strings the guard tests check.
+# Pin a UTF-8 locale so the suite passes deterministically.
+export LANG=C.utf8 LC_ALL=C.utf8
 SDK=~/workspace/tools/android-sdk
 mkdir -p out/test-classes
 # TrackerLog imports android.content.Context for its thin
@@ -130,6 +135,7 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/NativeMapZoomTest.java \
     test/MapChromeLayoutTest.java \
     test/MapChromeLandscapeTest.java \
+    test/Round5RestructureTest.java \
     test/DrivePanelTest.java \
     test/PanelBudgetTest.java \
     test/MusicSortTest.java \
@@ -205,6 +211,7 @@ java -cp out/test-classes NativeMapTileLoadTest
 java -cp out/test-classes NativeMapZoomTest
 java -cp out/test-classes MapChromeLayoutTest
 java -cp out/test-classes MapChromeLandscapeTest
+java -cp out/test-classes Round5RestructureTest
 # (v1.10.65, native rewrite) Wave-1 JVM tests + the new
 # native music page tests: panel values, the sorter, the
 # lag fixes, the native page's strings + sync dialog
@@ -921,8 +928,12 @@ grep -q "MusicSyncService.start(ctx)" \
 grep -q "handleMusicPageIntent" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: notification tap must open the music page"; exit 1; }
-grep -q "setMusicPageVisible(true)" \
+# (v1.10.74 round 5) the notification tap opens the music
+# TAB now (openMusicPage -> showTab(TAB_MUSIC)); the old
+# setMusicPageVisible pager call is gone.
+awk '/private void openMusicPage/,/}/' \
     app/src/main/java/com/cartracker/app/MainActivity.java \
+    | grep -q "showTab(TAB_MUSIC)" \
     || { echo "FAIL: notification tap must show the music page"; exit 1; }
 grep -q "onNewIntent" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
@@ -1148,8 +1159,8 @@ echo "Sync-resume guards: chunk executor + reason logging + interrupted resume"
 # negative guards asserting they are gone), so these
 # greps check the native side only: the panel is wired
 # with physical-right gravity at 25% width (v1.10.72:
-# 25/50/25), the pager notifies the native music page,
-# the sorter is stored per source, the queue parse is
+# 25/50/25), the container reports the panel-menu state
+# to the activity, the sorter is stored per source, the queue parse is
 # memoized, the dance formatter and the music-active
 # throttle are in place, and no WebView appears in the
 # new native files.
@@ -1159,12 +1170,12 @@ grep -q "android.view.Gravity.RIGHT" \
 grep -q "currentWindowWidthPx() \* 25 / 100" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
     || { echo "FAIL: native panel must be 25% of the screen"; exit 1; }
-grep -q "public void setMusicPageVisible" \
+grep -q "public void setPanelMenuOpen" \
     app/src/main/java/com/cartracker/app/MainActivity.java \
-    || { echo "FAIL: activity must expose setMusicPageVisible"; exit 1; }
-grep -q "public void setMusicPageVisible" \
+    || { echo "FAIL: activity must expose setPanelMenuOpen"; exit 1; }
+grep -q "public void setPanelMenuOpen" \
     app/src/main/java/com/cartracker/app/NativeMapContainer.java \
-    || { echo "FAIL: container must mirror the music-page state"; exit 1; }
+    || { echo "FAIL: container must mirror the panel-menu state"; exit 1; }
 # (v1.10.69) deleted with the HTML music/panel — the panel is deleted, nothing hides it.
 if grep -q "dp.style.display = 'none'" \
     /dev/null; then

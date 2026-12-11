@@ -271,15 +271,19 @@ public class MainActivity extends Activity {
     private Button fromDateButton;
     private Button toDateButton;
     private Button clearFilterButton;
-    /** Bottom tabs: trips (right), settings (middle), map (left). */
+    /** Bottom tabs: trips (right), settings (middle), music
+     * (left), driving (far left). (v1.10.74 round 5) The map
+     * tab was deleted: the tab that held the map now shows the
+     * native music player + the drive/info panel + the queue
+     * list; the map itself lives only in the driving tab. */
     private static final int TAB_TRIPS = 0;
     private static final int TAB_SETTINGS = 1;
-    private static final int TAB_MAP = 2;
+    private static final int TAB_MUSIC = 2;
     private static final int TAB_DRIVE = 3;
     private int currentTab = TAB_TRIPS;
     private View tripsTab;
     private View settingsTab;
-    private View mapTab;
+    private View musicTab;
     private View driveTab;
     /** (v1.10.58) Native recycling queue list over the
      * music page (a real RecyclerView — see
@@ -287,23 +291,27 @@ public class MainActivity extends Activity {
     private MusicQueueNativeList musicQueueNativeList;
     /** (v1.10.65, native rewrite) Native drive panel
      * (DrivePanelView) + native music page
-     * (NativeMusicPageView), both children of the drive
-     * tab, over the shared live-map WebView. */
+     * (NativeMusicPageView). (v1.10.74 round 5) Both are
+     * children of the MUSIC tab now (player + panel + list,
+     * 25/50/25); the panel ALSO slides into the driving tab
+     * as a menu (panelMenuContainer, closed by default) — it
+     * is ONE view moved between the two parents, never two
+     * panels. */
     private DrivePanelView drivePanelView;
     private NativeMusicPageView nativeMusicPageView;
-    /** (v1.10.65) True while the JS pager is settled on
-     * the music page (page 1) — set only by the bridge
-     * (setMusicPageVisible); the native music page
-     * follows it, and onResume restores the view from it
-     * after backgrounding. Entering the drive tab resets
-     * the pager to the map page, so showTab clears it. */
-    private boolean musicPageVisible;
+    /** (v1.10.74 round 5) The driving tab's slide-in info
+     * panel: a 25%-wide container at the tab's right edge
+     * holding the drive panel while the menu is open. GONE
+     * (and the menu closed) by default; the handle (‹ پنل)
+     * opens it on tap. */
+    private FrameLayout panelMenuContainer;
+    private boolean panelMenuOpen = false;
     /** (v1.10.65) The native sync dialog (at most one at
      * a time). */
     private NativeSyncDialog nativeSyncDialog;
     private Button tripsTabButton;
     private Button settingsTabButton;
-    private Button mapTabButton;
+    private Button musicTabButton;
     private Button driveTabButton;
     /** Bottom tab bar — hidden while the live map is in driving
      * mode (v1.7.8), so the map gets the full 600 px height. */
@@ -537,8 +545,7 @@ public class MainActivity extends Activity {
     }
 
     private void openMusicPage() {
-        showTab(TAB_DRIVE);
-        setMusicPageVisible(true);
+        showTab(TAB_MUSIC);
     }
 
     // ---------- PIN (trips only, v1.7.0) ----------
@@ -747,7 +754,7 @@ public class MainActivity extends Activity {
 
         tripsTab = findViewById(R.id.tripsTab);
         settingsTab = findViewById(R.id.settingsTab);
-        mapTab = findViewById(R.id.mapTab);
+        musicTab = findViewById(R.id.musicTab);
         driveTab = findViewById(R.id.driveTab);
         // (v1.10.58) native recycling queue list over the
         // music page (GONE until the page reports a rect).
@@ -765,9 +772,12 @@ public class MainActivity extends Activity {
         // physical-right, 25% of the screen wide (the HTML
         // panel was right:0, 25vw — deleted in v1.10.69;
         // the user ordered 25/50/25 in v1.10.72: list 25%
-        // | player 50% | panel 25%), over the WebView.
-        // Gravity.RIGHT, not END: the panel sits at the
-        // physical right edge.
+        // | player 50% | panel 25%). Gravity.RIGHT, not END:
+        // the panel sits at the physical right edge.
+        // (v1.10.74 round 5) The panel lives in the MUSIC tab
+        // now (player + panel + list); it is moved into the
+        // driving tab's slide-in menu (panelMenuContainer) only
+        // while that menu is open — one view, two parents.
         drivePanelView = new DrivePanelView(this);
         // (v1.10.71) WindowManager, not Resources: on the
         // user's phone getResources().getDisplayMetrics()
@@ -779,7 +789,7 @@ public class MainActivity extends Activity {
         // music page 854 px = 1220 - 366, panel 366 px =
         // 1220 * 3/10). See currentWindowWidthPx().
         int panelW = currentWindowWidthPx() * 25 / 100;
-        ((ViewGroup) driveTab).addView(drivePanelView,
+        ((ViewGroup) musicTab).addView(drivePanelView,
                 new FrameLayout.LayoutParams(panelW,
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         android.view.Gravity.RIGHT));
@@ -823,8 +833,8 @@ public class MainActivity extends Activity {
         // music page. The queue list is re-hosted inside
         // it (native layout — no more page-rect
         // positioning).
-        // (v1.10.68) The page is the LEFT 75% of the drive
-        // tab (v1.10.72: 25/50/25 — list 25% | player 50%
+        // (v1.10.68) The page is the LEFT 75% of its tab
+        // (v1.10.72: 25/50/25 — list 25% | player 50%
         // | panel 25%): the drive panel keeps the right
         // 25% and stays visible while the music page is
         // open, exactly like the original HTML. v1.10.65-67
@@ -832,10 +842,14 @@ public class MainActivity extends Activity {
         // so the panel disappeared whenever music opened —
         // and the full-tab opaque page covered the panel's
         // place entirely.
+        // (v1.10.74 round 5) The page lives in the MUSIC tab
+        // now (it was the drive tab's slide-in page); the
+        // driving tab is a full-width map with the panel as
+        // a slide-in menu instead.
         nativeMusicPageView =
                 new NativeMusicPageView(this, this);
         int musicW = currentWindowWidthPx() - panelW;
-        ((ViewGroup) driveTab).addView(nativeMusicPageView,
+        ((ViewGroup) musicTab).addView(nativeMusicPageView,
                 new FrameLayout.LayoutParams(musicW,
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         android.view.Gravity.LEFT));
@@ -844,17 +858,30 @@ public class MainActivity extends Activity {
             musicQueueNativeList.setNativeLayout(true);
             nativeMusicPageView.attachQueueContainer(queueNative);
         }
-        // (v1.10.71) Backstop: whenever the drive tab is
-        // actually laid out at a new width, re-apply the
-        // 25/50/25 widths from that real width — ground
-        // truth, independent of any metrics object. Covers
-        // every path the callbacks miss (a rotation whose
-        // onConfigurationChanged read a stale width, a
-        // resize, a backgrounded resume): the tab is
+        // (v1.10.74 round 5) The driving tab's slide-in info
+        // panel menu: a 25%-wide container at the tab's right
+        // edge. GONE (menu closed) by default; the drive panel
+        // is moved in here while the menu is open (see
+        // onDriveTabActive / setPanelMenuOpen).
+        panelMenuContainer = new FrameLayout(this);
+        ((ViewGroup) driveTab).addView(panelMenuContainer,
+                new FrameLayout.LayoutParams(panelW,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.view.Gravity.RIGHT));
+        panelMenuContainer.setVisibility(View.GONE);
+        // (v1.10.71) Backstop: whenever a tab is actually laid
+        // out at a new width, re-apply the 25/50/25 widths from
+        // that real width — ground truth, independent of any
+        // metrics object. Covers every path the callbacks miss
+        // (a rotation whose onConfigurationChanged read a stale
+        // width, a resize, a backgrounded resume): the tab is
         // match_parent, so its width IS the screen width.
         // The guard in layoutDriveWidths() makes this a
         // no-op once the widths match, so it cannot loop.
-        driveTab.addOnLayoutChangeListener(
+        // (Round 5) Both tabs listen: the music tab sizes the
+        // page + panel, the drive tab sizes the panel menu +
+        // the full-width map container.
+        View.OnLayoutChangeListener widthBackstop =
                 new View.OnLayoutChangeListener() {
                     @Override
                     public void onLayoutChange(View v,
@@ -864,7 +891,9 @@ public class MainActivity extends Activity {
                             int oldBottom) {
                         layoutDriveWidths(right - left);
                     }
-                });
+                };
+        driveTab.addOnLayoutChangeListener(widthBackstop);
+        musicTab.addOnLayoutChangeListener(widthBackstop);
         // (v1.10.70) Remember the width these were laid
         // out at, so layoutDriveWidths() can tell a
         // rotation/resize apart from a plain resume.
@@ -880,7 +909,7 @@ public class MainActivity extends Activity {
         detailChart = (SpeedChartView) findViewById(R.id.detailSpeedChart);
         tripsTabButton = (Button) findViewById(R.id.tripsTabButton);
         settingsTabButton = (Button) findViewById(R.id.settingsTabButton);
-        mapTabButton = (Button) findViewById(R.id.mapTabButton);
+        musicTabButton = (Button) findViewById(R.id.musicTabButton);
         driveTabButton = (Button) findViewById(R.id.driveTabButton);
         tripsTabButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -905,10 +934,10 @@ public class MainActivity extends Activity {
                 showTab(TAB_SETTINGS);
             }
         });
-        mapTabButton.setOnClickListener(new View.OnClickListener() {
+        musicTabButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showTab(TAB_MAP);
+                showTab(TAB_MUSIC);
             }
         });
         driveTabButton.setOnClickListener(new View.OnClickListener() {
@@ -925,14 +954,14 @@ public class MainActivity extends Activity {
             }
         });
         // v1.7.0: a Back button on the trips list itself, back to
-        // the live map tab. (v1.10.13: the STARTUP default is the
-        // driving tab, but Back navigation still homes to the map
+        // the live music tab. (v1.10.13: the STARTUP default is the
+        // driving tab, but Back navigation still homes to the music
         // tab — otherwise Back could never leave the app.)
         Button tripsBack = (Button) findViewById(R.id.tripsBackButton);
         tripsBack.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showTab(TAB_MAP);
+                showTab(TAB_MUSIC);
             }
         });
         setupSettingsControls();
@@ -1036,10 +1065,10 @@ public class MainActivity extends Activity {
 
     private void styleTabButtons() {
         if (tripsTabButton == null || settingsTabButton == null
-                || mapTabButton == null || driveTabButton == null) return;
+                || musicTabButton == null || driveTabButton == null) return;
         styleOneTab(tripsTabButton, currentTab == TAB_TRIPS);
         styleOneTab(settingsTabButton, currentTab == TAB_SETTINGS);
-        styleOneTab(mapTabButton, currentTab == TAB_MAP);
+        styleOneTab(musicTabButton, currentTab == TAB_MUSIC);
         styleOneTab(driveTabButton, currentTab == TAB_DRIVE);
     }
 
@@ -1058,73 +1087,69 @@ public class MainActivity extends Activity {
                 tab == TAB_TRIPS ? View.VISIBLE : View.GONE);
         if (settingsTab != null) settingsTab.setVisibility(
                 tab == TAB_SETTINGS ? View.VISIBLE : View.GONE);
-        if (mapTab != null) mapTab.setVisibility(
-                tab == TAB_MAP ? View.VISIBLE : View.GONE);
+        if (musicTab != null) musicTab.setVisibility(
+                tab == TAB_MUSIC ? View.VISIBLE : View.GONE);
         if (driveTab != null) driveTab.setVisibility(
                 tab == TAB_DRIVE ? View.VISIBLE : View.GONE);
-        boolean liveTab = tab == TAB_MAP || tab == TAB_DRIVE;
+        // (v1.10.74 round 5) The map lives ONLY in the driving
+        // tab now (the map tab was deleted); the music tab has
+        // no map.
+        boolean liveTab = tab == TAB_DRIVE;
         if (liveMapContainer != null) {
             liveMapContainer.getMapView().setActive(liveTab);
         }
         if (liveTab) {
             setupLiveMap();
-            moveLiveMapTo(tab);
-            applyLiveMode(tab);
+            moveLiveMapTo();
+            applyLiveMode();
         } else {
-            // No map on trips/settings: the island goes back to
-            // the top centre of the page (v1.10.1) — full width,
+            // No map on trips/settings/music: the island goes back
+            // to the top centre of the page (v1.10.1) — full width,
             // so the map right edge is the screen edge.
             setIslandMapFracs(0.5, 1.0);
         }
-        // (v1.10.2) the full music page only lives in the drive
-        // tab — leaving it must bring the mini-player back.
-        // (Before this, visiting the music page and then
-        // switching tabs left the island + seekbar hidden
-        // everywhere until the user returned to driving.)
+        // (v1.10.2) the driving tab is full-screen — leaving it
+        // must bring the mini-player back. (Before this, visiting
+        // the music page and then switching tabs left the island
+        // + seekbar hidden everywhere until the user returned to
+        // driving.)
         if (tab != TAB_DRIVE) setMiniPlayerVisible(true);
         // (v1.10.65, native rewrite) The native drive panel
-        // and music page follow the drive tab (see
-        // onDriveTabActive).
+        // follows the drive tab (see onDriveTabActive) and the
+        // native music page follows the music tab (see
+        // onMusicTabActive).
         onDriveTabActive(tab == TAB_DRIVE);
+        onMusicTabActive(tab == TAB_MUSIC);
         // (v1.10.57) the native queue list only lives on the
-        // drive tab's music page: leaving the tab hides it.
+        // music tab: leaving the tab hides it.
         // (v1.10.69: the HTML queue is gone — the native
         // list lives inside the native music page, so there
         // is no page rect to re-request on return.)
-        if (musicQueueNativeList != null && tab != TAB_DRIVE) {
+        if (musicQueueNativeList != null && tab != TAB_MUSIC) {
             musicQueueNativeList.hide();
         }
         styleTabButtons();
     }
 
-    /** The live map is ONE native view shared by the normal-map
-     * tab and the driving tab (v1.8.0) — a second map would
-     * double the tiles, GPS listeners and RAM on the head unit.
-     * Moving a View between parents keeps it alive, so no
-     * reload and no lost position. In the drive tab the
-     * container takes the LEFT 75% (the music page width);
-     * the native panel keeps the right 25%. */
-    private void moveLiveMapTo(int tab) {
-        if (liveMapContainer == null) return;
-        View target = tab == TAB_DRIVE ? driveTab : mapTab;
-        if (target == null) return;
+    /** The live map is ONE native view, and it lives only in
+     * the driving tab (v1.10.74 round 5 — the map tab was
+     * deleted; the old shared WebView's moveLiveMapTo moved it
+     * between the map tab and the drive tab). Moving a View
+     * between parents keeps it alive, so no reload and no lost
+     * position. (Round 5) The container takes the FULL tab
+     * width now: the drive panel is a slide-in menu over the
+     * map's right 25%, not a permanent column. */
+    private void moveLiveMapTo() {
+        if (liveMapContainer == null || driveTab == null) return;
         int w = currentWindowWidthPx();
-        int panelW = w * 25 / 100;
-        int musicW = w - panelW;
-        ViewGroup.LayoutParams lp;
-        if (tab == TAB_DRIVE) {
-            lp = new FrameLayout.LayoutParams(musicW,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.view.Gravity.LEFT);
-        } else {
-            lp = new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT);
-        }
-        if (liveMapContainer.getParent() != target) {
-            ViewGroup parent = (ViewGroup) liveMapContainer.getParent();
+        ViewGroup.LayoutParams lp = new FrameLayout.LayoutParams(w,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                android.view.Gravity.LEFT);
+        if (liveMapContainer.getParent() != driveTab) {
+            ViewGroup parent =
+                    (ViewGroup) liveMapContainer.getParent();
             if (parent != null) parent.removeView(liveMapContainer);
-            ((ViewGroup) target).addView(liveMapContainer, lp);
+            ((ViewGroup) driveTab).addView(liveMapContainer, lp);
         } else {
             liveMapContainer.setLayoutParams(lp);
         }
@@ -1133,20 +1158,22 @@ public class MainActivity extends Activity {
         // map<->drive round-trip it sat ON TOP of the native
         // panel and the native music page — the music page was
         // invisible and untouchable (the white panel /
-        // vanishing list). The native views must always stay
-        // above it.
-        if (drivePanelView != null) drivePanelView.bringToFront();
-        if (nativeMusicPageView != null) {
-            nativeMusicPageView.bringToFront();
+        // vanishing list). The panel menu must always stay
+        // above it. (Round 5) The music page is a child of the
+        // music tab now, so only the menu is re-asserted here.
+        if (panelMenuContainer != null) {
+            panelMenuContainer.bringToFront();
         }
     }
 
     /** Tell the native map which mode its tab wants. The view
-     * applies it at once — there is no page load to wait for. */
-    private void applyLiveMode(int tab) {
-        int mode = tab == TAB_DRIVE ? NativeMapView.MODE_DRIVING
-                : NativeMapView.MODE_NORMAL;
-        if (liveMapContainer != null) liveMapContainer.setMode(mode);
+     * applies it at once — there is no page load to wait for.
+     * (Round 5) The container is only ever in the driving tab,
+     * so the mode is always driving. */
+    private void applyLiveMode() {
+        if (liveMapContainer != null) {
+            liveMapContainer.setMode(NativeMapView.MODE_DRIVING);
+        }
     }
 
     /** Live map tab: the native map container is created on
@@ -1167,13 +1194,12 @@ public class MainActivity extends Activity {
         liveMapContainer.setListener(
                 new NativeMapContainer.Listener() {
                     @Override
-                    public void onRequestMusicPage() {
-                        setMusicPageVisible(true);
-                    }
-
-                    @Override
-                    public void onRequestMapPage() {
-                        setMusicPageVisible(false);
+                    public void onRequestPanelMenu() {
+                        // (v1.10.74 round 5) The handle toggles
+                        // the driving tab's slide-in info-panel
+                        // menu (it used to open the music page,
+                        // which is a tab of its own now).
+                        togglePanelMenu();
                     }
 
                     @Override
@@ -1198,12 +1224,17 @@ public class MainActivity extends Activity {
                 liveBridge.getOfflineMaxZoom());
     }
 
-    /** System Back: exit driving mode first (v1.7.8 — the tab
-     * bar is hidden while driving, so Back is the way out),
-     * then close the open trip detail, then go back to the live
-     * map tab, then leave the app. */
+    /** System Back: close the open panel menu first (v1.10.74
+     * round 5), then exit driving mode (v1.7.8 — the tab bar
+     * is hidden while driving, so Back is the way out), then
+     * close the open trip detail, then go back to the music
+     * tab, then leave the app. */
     @Override
     public void onBackPressed() {
+        if (panelMenuOpen) {
+            setPanelMenuOpen(false);
+            return;
+        }
         if (drivingMode) {
             setDrivingModeUi(false);
             return;
@@ -1213,13 +1244,13 @@ public class MainActivity extends Activity {
             closeTripDetail();
             return;
         }
-        // (v1.10.13) Back homes to the map tab, not the driving
+        // (v1.10.13) Back homes to the music tab, not the driving
         // tab: driving is the STARTUP default, but if Back went
-        // to driving, Back from the map tab would loop forever
-        // (map -> driving -> normal -> driving ...) and the app
+        // to driving, Back from the music tab would loop forever
+        // (music -> driving -> music -> driving ...) and the app
         // could never be left with Back.
-        if (currentTab != TAB_MAP) {
-            showTab(TAB_MAP);
+        if (currentTab != TAB_MUSIC) {
+            showTab(TAB_MUSIC);
             return;
         }
         super.onBackPressed();
@@ -2258,8 +2289,13 @@ public class MainActivity extends Activity {
      * returns to the map (0). The native pager is a state, not
      * a scroll position: page 1 shows the native music page
      * and hides the map buttons, page 0 reverses it. */
+    /** Pager jump (the old JS goPagerPage): page 0 = driving
+     * tab (the map), page 1 = music tab (player + panel +
+     * list). (v1.10.74 round 5) The music page is a tab now,
+     * not a slide-in page — the panel tap and the music page's
+     * swipe-back both go through here. */
     public void goPagerPage(int page) {
-        setMusicPageVisible(page == 1);
+        showTab(page == 1 ? TAB_MUSIC : TAB_DRIVE);
     }
 
     /** (v1.10.65) Show the native music-sync dialog
@@ -2273,41 +2309,111 @@ public class MainActivity extends Activity {
         nativeSyncDialog.show();
     }
 
-    /** (v1.10.65) Called from the JS bridge when the pager
-     * settles on a page: show the native music page over
-     * the WebView's music page (page 1) or hide it again
-     * (page 0). Only the pager state sets the flag; tab
-     * switches and backgrounding only hide the view. */
-    public void setMusicPageVisible(final boolean visible) {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                musicPageVisible = visible;
-                if (liveMapContainer != null) {
-                    liveMapContainer.setMusicPageVisible(visible);
-                }
-                if (currentTab != TAB_DRIVE) return;
-                if (visible) showNativeMusicPage();
-                else hideNativeMusicPage();
-            }
-        });
+    /** (v1.10.65) The drive tab became active (or inactive).
+     * (v1.10.74 round 5) The driving tab is a full-width map
+     * now: entering it moves the drive panel into the
+     * slide-in menu container (menu CLOSED, panel stopped —
+     * the menu opens only on a tap of the ‹ پنل handle), and
+     * leaving it closes the menu if it was open. The music
+     * page lives in the music tab now (see onMusicTabActive),
+     * so there is no pager state to reset here any more.
+     * Called from showTab. */
+    private void onDriveTabActive(boolean active) {
+        if (panelMenuOpen) setPanelMenuOpen(false);
+        if (active) {
+            movePanelTo(panelMenuContainer,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.view.Gravity.NO_GRAVITY);
+            stopDrivePanel();
+        } else {
+            stopDrivePanel();
+        }
     }
 
-    /** (v1.10.65) The drive tab became active (or
-     * inactive). Entering it resets the pager to the map
-     * page (setMode 'driving' -> resetPager), so the
-     * native music page is always hidden here and the
-     * native drive panel runs; leaving stops the panel.
-     * Called from showTab and from setDrivingModeUi (the
-     * mode swipe switches tabs without showTab). */
-    private void onDriveTabActive(boolean active) {
-        musicPageVisible = false;
-        hideNativeMusicPageView();
-        if (liveMapContainer != null) {
-            liveMapContainer.setMusicPageVisible(false);
+    /** (v1.10.74 round 5) The music tab became active (or
+     * inactive). Entering it moves the drive panel back into
+     * the tab (right 25%) and starts it beside the music page
+     * (25/50/25 — the panel KEEPS running beside the page,
+     * exactly like the original HTML; v1.10.65-67 stopped the
+     * panel here, so it disappeared whenever music opened).
+     * Leaving it hides the page and stops the panel. Called
+     * from showTab. */
+    private void onMusicTabActive(boolean active) {
+        if (active) {
+            int panelW = currentWindowWidthPx() * 25 / 100;
+            movePanelTo((ViewGroup) musicTab, panelW,
+                    android.view.Gravity.RIGHT);
+            if (nativeMusicPageView != null) {
+                nativeMusicPageView.show();
+            }
+            startDrivePanel();
+        } else {
+            if (nativeMusicPageView != null) {
+                nativeMusicPageView.hide();
+            }
+            stopDrivePanel();
         }
-        if (active) startDrivePanel();
-        else stopDrivePanel();
+    }
+
+    /** Move the (single) drive panel between its two parents:
+     * the music tab (width panelW, right 25%) and the driving
+     * tab's slide-in menu container (fills the container,
+     * which is itself the right 25%). Re-parenting keeps the
+     * view alive — no rebuild, no lost state. */
+    private void movePanelTo(ViewGroup parent, int widthPx,
+            int gravity) {
+        if (drivePanelView == null || parent == null) return;
+        ViewGroup old = (ViewGroup) drivePanelView.getParent();
+        if (old != parent) {
+            if (old != null) old.removeView(drivePanelView);
+            parent.addView(drivePanelView,
+                    new FrameLayout.LayoutParams(widthPx,
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            gravity));
+        } else {
+            ViewGroup.LayoutParams lp =
+                    drivePanelView.getLayoutParams();
+            if (lp != null && lp.width != widthPx) {
+                lp.width = widthPx;
+                drivePanelView.setLayoutParams(lp);
+            }
+        }
+    }
+
+    /** (v1.10.74 round 5) Open or close the driving tab's
+     * slide-in info-panel menu. It contains ONLY the info
+     * panel (the old dropdown's music page is a tab of its
+     * own now) and is CLOSED by default — it opens on a tap
+     * of the map's ‹ پنل handle and closes on a tap of the
+     * handle (›), on Back, on a tab switch, or on a mode
+     * change. While open the panel runs and the island
+     * centres on the visible map (the panel's width is
+     * reported to the map view as an overlay). */
+    public void setPanelMenuOpen(boolean open) {
+        if (open && currentTab != TAB_DRIVE) return;
+        if (open == panelMenuOpen) return;
+        panelMenuOpen = open;
+        if (panelMenuContainer != null) {
+            panelMenuContainer.setVisibility(
+                    open ? View.VISIBLE : View.GONE);
+        }
+        int panelWpx = currentWindowWidthPx() * 25 / 100;
+        if (liveMapContainer != null) {
+            liveMapContainer.setPanelMenuOpen(open, panelWpx);
+            liveMapContainer.setPanelOverlayWidthPx(
+                    open ? panelWpx : 0);
+        }
+        if (open) {
+            startDrivePanel();
+        } else {
+            stopDrivePanel();
+        }
+    }
+
+    /** Toggle the driving tab's slide-in info-panel menu
+     * (the map handle's tap). */
+    public void togglePanelMenu() {
+        setPanelMenuOpen(!panelMenuOpen);
     }
 
     /** (v1.10.70) Drive-tab widths from the CURRENT screen
@@ -2374,7 +2480,13 @@ public class MainActivity extends Activity {
         if (w <= 0 || w == lastDriveWidthPx) return;
         lastDriveWidthPx = w;
         int panelW = w * 25 / 100;
-        if (drivePanelView != null) {
+        int musicW = w - panelW;
+        // (v1.10.74 round 5) The panel's width only matters
+        // in the music tab: in the slide-in menu it fills the
+        // menu container (MATCH_PARENT), and the CONTAINER's
+        // width is what gets sized.
+        if (drivePanelView != null
+                && drivePanelView.getParent() == musicTab) {
             ViewGroup.LayoutParams lp =
                     drivePanelView.getLayoutParams();
             if (lp != null && lp.width != panelW) {
@@ -2382,24 +2494,34 @@ public class MainActivity extends Activity {
                 drivePanelView.setLayoutParams(lp);
             }
         }
+        if (panelMenuContainer != null) {
+            ViewGroup.LayoutParams lp =
+                    panelMenuContainer.getLayoutParams();
+            if (lp != null && lp.width != panelW) {
+                lp.width = panelW;
+                panelMenuContainer.setLayoutParams(lp);
+            }
+        }
         if (nativeMusicPageView != null) {
             ViewGroup.LayoutParams lp =
                     nativeMusicPageView.getLayoutParams();
-            int musicW = w - panelW;
             if (lp != null && lp.width != musicW) {
                 lp.width = musicW;
                 nativeMusicPageView.setLayoutParams(lp);
             }
         }
-        // (v1.10.74) the map container in the drive tab is the
-        // same left-75% width as the music page.
+        // (v1.10.74 round 5) the map container in the drive
+        // tab is FULL width now — the panel is a slide-in
+        // menu over the map's right 25%, not a permanent
+        // column. (Round-5 root cause note: the old 75%
+        // width is gone, so the landscape chrome geometry
+        // is computed for the full-width container.)
         if (liveMapContainer != null
                 && liveMapContainer.getParent() == driveTab) {
             ViewGroup.LayoutParams lp =
                     liveMapContainer.getLayoutParams();
-            int musicW = w - panelW;
-            if (lp != null && lp.width != musicW) {
-                lp.width = musicW;
+            if (lp != null && lp.width != w) {
+                lp.width = w;
                 liveMapContainer.setLayoutParams(lp);
             }
         }
@@ -2409,39 +2531,6 @@ public class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         layoutDriveWidths();
-    }
-
-    /** Show the native music page (the pager is on page 1):
-     * the drive panel KEEPS running beside it (the page is
-     * the left 75%, the panel the right 25% — the user's
-     * 25/50/25 layout), and the page's own music polling
-     * gates off. (v1.10.68: v1.10.65-67 stopped the panel
-     * here, so it disappeared whenever music opened.) */
-    private void showNativeMusicPage() {
-        if (nativeMusicPageView == null) return;
-        nativeMusicPageView.show();
-    }
-
-    /** Hide the native music page (the pager is back on
-     * page 0): the drive panel — which kept running beside
-     * the page — is re-asserted on top (start() brings it
-     * to front even when already running, so the close path
-     * can never leave it under the WebView). */
-    private void hideNativeMusicPage() {
-        musicPageVisible = false;
-        if (nativeMusicPageView != null) {
-            nativeMusicPageView.hide();
-        }
-        if (currentTab == TAB_DRIVE) startDrivePanel();
-    }
-
-    /** Hide only the view (tab switch / backgrounding):
-     * the pager state (musicPageVisible) is kept, so
-     * onResume restores the page. */
-    private void hideNativeMusicPageView() {
-        if (nativeMusicPageView != null) {
-            nativeMusicPageView.hide();
-        }
     }
 
     /** Start the native drive panel (drive tab active,
@@ -3116,25 +3205,28 @@ public class MainActivity extends Activity {
         // on the selection page.
         refreshLightDanceRow();
         // (v1.10.65, native rewrite) Backgrounding hid the
-        // native panel / music page; restore from the pager
-        // state (the pager itself does not reset on resume).
-        if (currentTab == TAB_DRIVE) {
-            if (musicPageVisible) {
-                showNativeMusicPage();
-            } else {
-                startDrivePanel();
-                // (v1.10.65) off->on dance while on the drive
-                // tab: the dance view needs a fresh start()
-                // after the style change (return from
-                // LightDanceActivity), so the dance comes
-                // back live instead of waiting for the next
-                // panel start.
-                if (drivePanelView != null) {
-                    NativeLightDanceView dv =
-                            drivePanelView.getDanceView();
-                    if (dv != null) dv.start();
-                }
+        // native panel / music page; restore from the tab
+        // state. (Round 5) The music page is a tab now, so
+        // there is no pager state to restore: the music tab
+        // restarts the page + panel, the drive tab restarts
+        // the panel only if its menu is open.
+        if (currentTab == TAB_MUSIC) {
+            if (nativeMusicPageView != null) {
+                nativeMusicPageView.show();
             }
+            startDrivePanel();
+            // (v1.10.65) off->on dance while on the music tab:
+            // the dance view needs a fresh start() after the
+            // style change (return from LightDanceActivity),
+            // so the dance comes back live instead of waiting
+            // for the next panel start.
+            if (drivePanelView != null) {
+                NativeLightDanceView dv =
+                        drivePanelView.getDanceView();
+                if (dv != null) dv.start();
+            }
+        } else if (currentTab == TAB_DRIVE && panelMenuOpen) {
+            startDrivePanel();
         }
         // (v1.10.56) the manual local-sync row shows the
         // library size; it can only change via a scan.
@@ -3150,7 +3242,7 @@ public class MainActivity extends Activity {
         if (unlocked && tripList != null) refresh();
         if (liveMapContainer != null) {
             liveMapContainer.getMapView().setActive(
-                    currentTab == TAB_MAP || currentTab == TAB_DRIVE);
+                    currentTab == TAB_DRIVE);
         }
     }
 
@@ -3173,9 +3265,11 @@ public class MainActivity extends Activity {
         }
         // (v1.10.65, native rewrite) backgrounding stops the
         // panel tickers and hides the native music page; the
-        // pager state is kept, so onResume restores it.
+        // tab state is kept, so onResume restores it.
         stopDrivePanel();
-        hideNativeMusicPageView();
+        if (nativeMusicPageView != null) {
+            nativeMusicPageView.hide();
+        }
         if (liveMapContainer != null) {
             liveMapContainer.getMapView().setActive(false);
         }
@@ -3253,32 +3347,20 @@ public class MainActivity extends Activity {
                 if (tabBar != null) {
                     tabBar.setVisibility(driving ? View.GONE : View.VISIBLE);
                 }
-                int wantTab = driving ? TAB_DRIVE : TAB_MAP;
-                if (currentTab != wantTab && liveMapContainer != null) {
-                    currentTab = wantTab;
-                    if (tripsTab != null) tripsTab.setVisibility(View.GONE);
-                    if (settingsTab != null) settingsTab.setVisibility(View.GONE);
-                    if (mapTab != null) mapTab.setVisibility(
-                            wantTab == TAB_MAP ? View.VISIBLE : View.GONE);
-                    if (driveTab != null) driveTab.setVisibility(
-                            wantTab == TAB_DRIVE ? View.VISIBLE : View.GONE);
-                    moveLiveMapTo(wantTab);
-                    styleTabButtons();
-                    // (v1.10.65) the mode swipe switched tabs
-                    // without showTab: the native panel and
-                    // music page follow it the same way.
-                    onDriveTabActive(wantTab == TAB_DRIVE);
-                }
+                int wantTab = driving ? TAB_DRIVE : TAB_MUSIC;
                 // (v1.10.74 fix 4) the mode swipe / Back switched
                 // tabs without showTab, so the map view kept the
                 // old mode and its chrome was laid out for the
                 // wrong mode (no zoom buttons / dots / handle
                 // after a swipe into driving, no heading
-                // rotation). The mode must follow the tab,
-                // exactly as applyLiveMode does on a tab tap.
-                // setMode is idempotent, so calling it when the
-                // mode already matches is a no-op.
-                applyLiveMode(wantTab);
+                // rotation). The mode must follow the tab.
+                // (Round 5) showTab does the switch now — it
+                // also runs onDriveTabActive / onMusicTabActive
+                // (which the old inline switch duplicated) and
+                // applyLiveMode inside it; setMode is
+                // idempotent, so calling it when the mode
+                // already matches is a no-op.
+                showTab(wantTab);
             }
         });
     }

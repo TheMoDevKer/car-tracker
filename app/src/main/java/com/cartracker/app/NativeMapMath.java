@@ -216,6 +216,23 @@ public final class NativeMapMath {
     }
 
     /**
+     * Hyper Island fracs for a map rect whose right side is
+     * covered by an overlay (v1.10.74 round 5 — the slide-in
+     * info panel covers the map's right panelWpx in the driving
+     * tab): the island centres on the VISIBLE map, not the
+     * covered part. locX / viewW / overlayW / screenW are all
+     * in px; returns [centreFrac, rightFrac]. overlayW = 0 is
+     * the old behaviour (whole map visible).
+     */
+    public static double[] islandFracs(int locX, int viewW,
+            int overlayW, int screenW) {
+        int visW = Math.max(1, viewW - overlayW);
+        double center = (locX + visW / 2.0) / screenW;
+        double right = (locX + visW) / (double) screenW;
+        return new double[] { center, right };
+    }
+
+    /**
      * Clamp a centre to a coverage box [minLat, minLon, maxLat,
      * maxLon] (v1.10.74 fix 3 — belt and braces for user-driven
      * navigation: even if a zoom or pan ever computed a centre

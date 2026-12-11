@@ -121,7 +121,9 @@ public class NativeRewriteGuardTest {
                 "drive-tab active helper exists");
         check(main.contains("onDriveTabActive(tab == TAB_DRIVE);"),
                 "showTab follows the drive tab");
-        check(main.contains("onDriveTabActive(wantTab == TAB_DRIVE);"),
+        // (Round 5) setDrivingModeUi goes through showTab now,
+        // which runs onDriveTabActive / onMusicTabActive.
+        check(main.contains("showTab(wantTab);"),
                 "mode swipe follows the drive tab too");
         check(main.contains("drivePanelView.start()"),
                 "panel starts on the drive tab");
@@ -142,10 +144,19 @@ public class NativeRewriteGuardTest {
                 "nativeMusicPageView =\n                new NativeMusicPageView(this, this);")
                         || main.contains("new NativeMusicPageView(this, this);"),
                 "music page constructed");
-        check(main.contains("private boolean musicPageVisible;"),
-                "music page flag");
-        check(main.contains("public void setMusicPageVisible(final boolean visible)"),
-                "music page visibility entry point");
+        // (v1.10.74 round 5) The music page is a TAB now, not a
+        // slide-in page: there is no music-page flag and no
+        // setMusicPageVisible any more. The driving tab's
+        // slide-in menu has its own flag instead (closed by
+        // default), and the page follows the music tab.
+        check(!main.contains("musicPageVisible"),
+                "round 5: no music-page flag");
+        check(!main.contains("setMusicPageVisible"),
+                "round 5: no setMusicPageVisible");
+        check(main.contains("private boolean panelMenuOpen = false"),
+                "round 5: panel menu flag, closed by default");
+        check(main.contains("public void setPanelMenuOpen(boolean open)"),
+                "round 5: panel menu entry point");
         check(main.contains("public MapBridge getLiveBridge()"),
                 "music page can reach the bridge");
         check(main.contains("public void goPagerPage(int page)"),
@@ -157,10 +168,12 @@ public class NativeRewriteGuardTest {
         check(main.contains(
                 "musicQueueNativeList.setNativeLayout(true);"),
                 "queue list in native-layout mode");
-        check(main.contains("showNativeMusicPage()"),
-                "music page shown from the pager state");
-        check(main.contains("hideNativeMusicPage()"),
-                "music page hidden from the pager state");
+        check(main.contains("private void onMusicTabActive"),
+                "round 5: music page follows the music tab");
+        check(main.contains("nativeMusicPageView.show()"),
+                "music page shown from the music tab");
+        check(main.contains("nativeMusicPageView.hide()"),
+                "music page hidden when leaving the music tab");
         // (v1.10.69) the HTML polls are deleted, so there is
         // no flag to set any more — the native page simply
         // shows/hides and the page has nothing to gate.
@@ -168,19 +181,17 @@ public class NativeRewriteGuardTest {
                 "no native-active flag set on show");
         check(!main.contains("\"setNativeMusicActive(false)\""),
                 "no native-active flag set on hide");
-        check(main.contains("hideNativeMusicPageView();"),
-                "view-only hide for backgrounding");
         // (v1.10.68) The panel NO LONGER stops while the
         // music page is open: the page is the left 75%
         // and the panel keeps the right 25%, like the
-        // original HTML — showNativeMusicPage must not
-        // call stopDrivePanel (it still runs when leaving
-        // the drive tab, via onDriveTabActive).
-        String showMusic = main.substring(
-                main.indexOf("private void showNativeMusicPage()"),
-                main.indexOf("private void hideNativeMusicPage()"));
-        check(!showMusic.contains("stopDrivePanel"),
-                "68: music page no longer stops the panel");
+        // original HTML — onMusicTabActive must not call
+        // stopDrivePanel when the tab becomes active (it
+        // still stops the panel when leaving the tab).
+        String musicActive = main.substring(
+                main.indexOf("private void onMusicTabActive"),
+                main.indexOf("private void movePanelTo"));
+        check(musicActive.contains("startDrivePanel()"),
+                "68: music tab starts the panel beside the page");
         check(page.contains("public void show()"),
                 "music page has show()");
         check(page.contains("public void hide()"),
@@ -190,7 +201,7 @@ public class NativeRewriteGuardTest {
         check(page.contains("onInterceptTouchEvent"),
                 "music page handles the swipe-back itself");
         check(page.contains("goPagerPage(0)"),
-                "swipe-back returns to the map page");
+                "swipe-back returns to the driving tab");
         check(page.contains("PlayerRouter.command(activity, cmd)"),
                 "transport goes through PlayerRouter directly");
         check(page.contains("PlayerRouter.seek(activity, ms)"),
@@ -278,11 +289,13 @@ public class NativeRewriteGuardTest {
 
         // ---- Pager state: the native container notifies the
         // activity (v1.10.74, native-map branch) — no JS
-        // bridge is involved anymore.
-        check(container.contains("onRequestMusicPage"),
-                "container reports music-page requests");
-        check(main.contains("liveMapContainer.setMusicPageVisible(visible)"),
-                "activity forwards the pager state to the container");
+        // bridge is involved anymore. (Round 5) The handle
+        // toggles the driving tab's slide-in info-panel menu
+        // now; the music page is a tab of its own.
+        check(container.contains("onRequestPanelMenu"),
+                "container reports panel-menu requests");
+        check(main.contains("liveMapContainer.setPanelMenuOpen("),
+                "activity forwards the panel-menu state to the container");
 
         // ---- Sync dialog (native) ----
         check(dialog.contains("SyncDialogModel"),
@@ -345,33 +358,36 @@ public class NativeRewriteGuardTest {
 
         // ---- livemap.html: music/panel HTML DELETED (v1.10.69),
         // and the whole map page DELETED (v1.10.74,
-        // native-map branch) ---- The native map container
-        // owns the pager state now: MainActivity flips it
-        // through setMusicPageVisible, the container mirrors
-        // it to the dots/handle.
+        // native-map branch) ---- (Round 5) The map tab is
+        // deleted too, and the container no longer mirrors any
+        // pager state: MainActivity flips the panel menu
+        // through setPanelMenuOpen, and the container reports
+        // the island fracs for the visible map.
         check(!new java.io.File(
                 "app/src/main/assets/livemap.html").exists(),
                 "livemap.html deleted (native map)");
         check(!new java.io.File(
                 "app/src/main/assets/map.html").exists(),
                 "map.html deleted (native detail map)");
+        check(!container.contains("setMusicPageVisible"),
+                "round 5: container mirrors no music-page state");
         check(container.contains(
-                "public void setMusicPageVisible"),
-                "container mirrors the music-page state");
+                "public void setPanelMenuOpen"),
+                "container mirrors the panel-menu state");
         check(main.contains(
-                "liveMapContainer.setMusicPageVisible"),
-                "activity notifies the container on page change");
+                "liveMapContainer.setPanelMenuOpen"),
+                "activity notifies the container on menu change");
 
         // ---- v1.10.66 fixes (four user-reported bugs) ----
         // Bug 1 — white panel / bug 4 — vanishing list:
         // the shared container is re-appended as the last
-        // child of driveTab on every tab move, so the
-        // native views must stay above it.
-        check(main.contains("drivePanelView.bringToFront()"),
-                "66: panel stays above the WebView");
-        check(main.contains(
-                "nativeMusicPageView.bringToFront()"),
-                "66: music page stays above the WebView");
+        // child of driveTab on every tab move, so the panel
+        // menu must stay above it. (Round 5) The music page
+        // is a child of the music tab now, so it cannot be
+        // covered by the drive-tab map any more — only the
+        // menu is re-asserted here.
+        check(main.contains("panelMenuContainer.bringToFront()"),
+                "66: panel menu stays above the map container");
         check(page.contains("bringToFront()"),
                 "66: music page show() brings to front");
         check(panel.contains("bringToFront()"),
@@ -536,12 +552,15 @@ public class NativeRewriteGuardTest {
         // longer cover any part of the panel, and closing
         // it re-asserts the panel on top.
         check(main.contains("currentWindowWidthPx() - panelW"),
-                "72: music page is the 75% left of the drive tab");
+                "72: music page is the 75% left of the music tab");
         check(main.contains("android.view.Gravity.LEFT"),
                 "68: music page uses physical-left gravity");
-        check(main.contains(
-                "if (currentTab == TAB_DRIVE) startDrivePanel();"),
-                "68: closing the music page re-asserts the panel");
+        // (Round 5) The music page is a tab now: there is no
+        // hideNativeMusicPage to re-assert the panel. The
+        // panel runs beside the page in the music tab and is
+        // moved back there whenever the tab activates.
+        check(main.contains("movePanelTo(musicTab, panelW,"),
+                "68: music tab activation returns the panel beside the page");
         // (4) Transport buttons reverted to v1.10.66.
         check(layout.contains(
                 "android:layout_width=\"68dp\""),

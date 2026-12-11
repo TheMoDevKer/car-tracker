@@ -38,16 +38,14 @@ import java.util.List;
 /**
  * Native music page (v1.10.65, native rewrite): the HTML
  * #musicPage in livemap.html as a native ViewGroup — same
- * layout order, same values, same paths. It is a child of
- * the drive tab, shown over the WebView's music page when
- * the JS pager settles on page 1 (MapBridge
- * .setMusicPageVisible) and hidden when it settles back
- * on page 0. The swipe itself stays in the WebView: the
- * pager owns the gesture on the map page, and this view
- * owns the swipe BACK — a horizontal drag (rightwards,
- * past 24 dp, dominant over vertical) anywhere except
- * the seek bar / search box / queue list calls
- * goPagerPage(0). (v1.10.66) The queue list is excluded:
+ * layout order, same values, same paths. (v1.10.74 round 5)
+ * It is a child of the MUSIC tab now (player + panel +
+ * list, 25/50/25) — it used to be the drive tab's slide-in
+ * page, shown when the JS pager settled on page 1. The
+ * swipe BACK stays: a horizontal drag (rightwards, past
+ * 24 dp, dominant over vertical) anywhere except the seek
+ * bar / search box / queue list calls goPagerPage(0) — back
+ * to the driving tab. (v1.10.66) The queue list is excluded:
  * a vertical scroll over it that arcs rightward used
  * to eject the page, so the list "disappeared".
  *

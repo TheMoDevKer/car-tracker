@@ -120,6 +120,12 @@ public class NativeMapView extends View {
     private int base = BASE_VECTOR;
     private int offlineMaxZoom = 14;
     private boolean hasOffline = false;
+    /** (v1.10.74 round 5) Width in px of the right-side overlay
+     * covering this view (the driving tab's slide-in info
+     * panel, 25% of the screen): the island fracs are computed
+     * from the VISIBLE map only, so the island centres on the
+     * uncovered part while the panel is open. 0 = no overlay. */
+    private int panelOverlayWpx = 0;
     /** Coverage box of the active offline file [minLat, minLon,
      * maxLat, maxLon] (TileServer header), or null when unknown
      * / no offline map. Cached; refreshed on the map-change
@@ -552,6 +558,17 @@ public class NativeMapView extends View {
         }
     }
 
+    /** (v1.10.74 round 5) The driving tab's slide-in info
+     * panel covers this view's right edge: tell the view how
+     * wide the overlay is (px, 0 when closed) so the island
+     * fracs centre on the visible map. Re-reports at once. */
+    public void setPanelOverlayWidthPx(int w) {
+        if (w < 0) w = 0;
+        if (w == panelOverlayWpx) return;
+        panelOverlayWpx = w;
+        reportIslandFracs();
+    }
+
     /** Island position from this view's own screen rect (JS:
      * reportIslandFrac read #mapWrap's rect; here the rect is
      * the view itself). WindowManager, not Resources: on the
@@ -570,9 +587,12 @@ public class NativeMapView extends View {
         ((WindowManager) wm).getDefaultDisplay().getMetrics(dm);
         int screenW = dm.widthPixels;
         if (screenW <= 0) return;
-        double centerFrac = (loc[0] + w / 2.0) / screenW;
-        double rightFrac = (loc[0] + w) / (double) screenW;
-        listener.onIslandFracs(centerFrac, rightFrac);
+        // (v1.10.74 round 5) the fracs come from the VISIBLE
+        // map — the slide-in panel's width is subtracted (see
+        // NativeMapMath.islandFracs).
+        double[] fracs = NativeMapMath.islandFracs(loc[0], w,
+                panelOverlayWpx, screenW);
+        listener.onIslandFracs(fracs[0], fracs[1]);
     }
 
     // ---- Boundaries (province/county overlay) ----
