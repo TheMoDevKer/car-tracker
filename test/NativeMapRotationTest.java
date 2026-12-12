@@ -199,6 +199,65 @@ public class NativeMapRotationTest {
         near(acc[0], -0.3, 1e-9,
                 "round 7: negative pending applies in full");
 
+        // ---- Round 23 (2026-12-12): pinch wobble must not
+        // take manual control. A pinch-zoom wobbles the
+        // finger angle by a degree or two; the old 0.25 deg
+        // apply threshold let that wobble set manualRotActive
+        // and freeze heading-follow until a north tap — the
+        // tiles stayed north-up, the north arrow froze, and
+        // the follow centre kept swinging with the live
+        // heading so the marker drifted left and right (seen
+        // driving with perspective on). Manual rotation now
+        // only engages once a gesture's accumulated twist
+        // reaches TWIST_ENTER_DEG.
+        near(NativeMapMath.TWIST_ENTER_DEG, 5, 1e-9,
+                "round 23: twist enter threshold is 5 deg");
+        check(!NativeMapMath.twistShouldEngage(0),
+                "round 23: 0 deg does not engage");
+        check(!NativeMapMath.twistShouldEngage(2),
+                "round 23: 2 deg pinch wobble does not engage");
+        check(!NativeMapMath.twistShouldEngage(-4.9),
+                "round 23: -4.9 deg does not engage");
+        check(NativeMapMath.twistShouldEngage(5),
+                "round 23: 5 deg engages");
+        check(NativeMapMath.twistShouldEngage(-5),
+                "round 23: -5 deg engages");
+        check(NativeMapMath.twistShouldEngage(20),
+                "round 23: 20 deg engages");
+        // Pinch simulation: five wobble steps of +0.4 deg
+        // (2 deg total) never engage.
+        double total = 0;
+        boolean engaged = false;
+        for (int i = 0; i < 5; i++) {
+            total += 0.4;
+            engaged = engaged
+                    || NativeMapMath.twistShouldEngage(total);
+        }
+        near(total, 2, 1e-9,
+                "round 23: pinch wobble totals 2 deg");
+        check(!engaged,
+                "round 23: pinch wobble never engages manual rotation");
+        // Deliberate slow twist: 0.5 deg steps engage at the
+        // 10th step (5 deg total), and the whole total then
+        // applies at once — nothing is lost to the gate.
+        total = 0;
+        engaged = false;
+        int engageStep = -1;
+        for (int i = 0; i < 10; i++) {
+            total += 0.5;
+            if (!engaged
+                    && NativeMapMath.twistShouldEngage(total)) {
+                engaged = true;
+                engageStep = i + 1;
+            }
+        }
+        check(engaged,
+                "round 23: deliberate slow twist engages");
+        near(engageStep, 10, 1e-9,
+                "round 23: deliberate twist engages at 5 deg total");
+        near(total, 5, 1e-9,
+                "round 23: engaged twist applies the full total");
+
         System.out.println("NativeMapRotationTest: " + checks
                 + " checks passed");
     }

@@ -270,6 +270,26 @@ public final class NativeMapMath {
         return new double[] { 0, pending };
     }
 
+    /** Deliberate-twist threshold (v1.10.74 round 23): a
+     * two-finger gesture only takes manual control of the map
+     * rotation once its accumulated twist reaches this many
+     * degrees. A pinch-zoom wobbles the finger angle by a
+     * degree or two, and the old 0.25 deg apply threshold let
+     * that wobble freeze heading-follow forever (manual
+     * rotation never clears itself): the tiles stayed
+     * north-up and the north arrow froze, while the follow
+     * centre kept swinging with the live heading, so the
+     * marker drifted left and right. In normal mode the same
+     * wobble froze the map too, but the user only met it
+     * driving with perspective on. */
+    public static final float TWIST_ENTER_DEG = 5;
+
+    /** True once a gesture's accumulated twist is a
+     * deliberate turn, not pinch wobble. */
+    public static boolean twistShouldEngage(double accumulatedDeg) {
+        return Math.abs(accumulatedDeg) >= TWIST_ENTER_DEG;
+    }
+
     // ---- Perspective view (v1.10.74 round 9/10) ----
     // A settings option ("دید پرسپکتیو") tilts the driving-mode
     // map like a navigation app: the far (top) edge of the view

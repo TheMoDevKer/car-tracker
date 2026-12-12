@@ -164,6 +164,17 @@ public class NativeMapView extends View {
      * TWIST_APPLY_DEG; the remainder is kept. */
     private float twistPendingDeg = 0;
     private static final float TWIST_APPLY_DEG = 0.25f;
+    /** Accumulated twist of the CURRENT two-finger gesture
+     * (v1.10.74 round 23): manual rotation only engages once
+     * this reaches NativeMapMath.TWIST_ENTER_DEG. A pinch-zoom
+     * wobbles the finger angle by a degree or two; without
+     * the gate that wobble took manual control and froze
+     * heading-follow until a north tap. */
+    private float twistGestureTotalDeg = 0;
+    /** Manual rotation already engaged during this gesture —
+     * either entered by this gesture, or active from before
+     * (then the gesture adjusts it at once, no dead zone). */
+    private boolean twistEngaged = false;
     /** Pinch-scale noise floor (v1.10.74 round 7): during a
      * twist the finger distance wobbles by ~1%, and each
      * wobble jitters the float zoom, so the map shivers while
@@ -939,23 +950,48 @@ public class NativeMapView extends View {
         if (action == MotionEvent.ACTION_POINTER_DOWN
                 && ev.getPointerCount() == 2) {
             lastTwistAngle = pointerAngle(ev);
+            // (v1.10.74 round 23) Fresh gesture: the twist
+            // total restarts, and manual control only engages
+            // once it reaches TWIST_ENTER_DEG — unless manual
+            // rotation is already active, in which case the
+            // gesture adjusts it at once.
+            twistGestureTotalDeg = 0;
+            twistEngaged = manualRotActive;
         } else if (action == MotionEvent.ACTION_MOVE
                 && ev.getPointerCount() == 2) {
             float a = pointerAngle(ev);
             if (!Float.isNaN(lastTwistAngle)) {
                 float d = (float) NativeMapMath.rotationDeltaDeg(
                         lastTwistAngle, a);
-                // (v1.10.74 round 7) Accumulate sub-threshold
-                // steps instead of dropping them: the round-6
-                // 1-degree dead zone threw away every small
-                // step while the last angle advanced, so slow
-                // twists lost most of their rotation and the
-                // gesture felt sticky/unresponsive.
-                double[] acc = NativeMapMath.twistAccumulate(
-                        twistPendingDeg, d, TWIST_APPLY_DEG);
-                twistPendingDeg = (float) acc[1];
-                if (acc[0] != 0) {
-                    applyManualRotation((float) acc[0]);
+                // (v1.10.74 round 23) A pinch-zoom wobbles the
+                // finger angle by a degree or two; that wobble
+                // used to take manual control (0.25 deg
+                // threshold) and freeze heading-follow until a
+                // north tap. Now the gesture's total twist must
+                // reach TWIST_ENTER_DEG before manual control
+                // engages — the whole total applies at once, so
+                // a deliberate slow twist loses nothing.
+                twistGestureTotalDeg += d;
+                if (!twistEngaged) {
+                    if (NativeMapMath.twistShouldEngage(
+                            twistGestureTotalDeg)) {
+                        twistEngaged = true;
+                        twistPendingDeg = 0;
+                        applyManualRotation(twistGestureTotalDeg);
+                    }
+                } else {
+                    // (v1.10.74 round 7) Accumulate sub-threshold
+                    // steps instead of dropping them: the round-6
+                    // 1-degree dead zone threw away every small
+                    // step while the last angle advanced, so slow
+                    // twists lost most of their rotation and the
+                    // gesture felt sticky/unresponsive.
+                    double[] acc = NativeMapMath.twistAccumulate(
+                            twistPendingDeg, d, TWIST_APPLY_DEG);
+                    twistPendingDeg = (float) acc[1];
+                    if (acc[0] != 0) {
+                        applyManualRotation((float) acc[0]);
+                    }
                 }
             }
             lastTwistAngle = a;
@@ -964,6 +1000,8 @@ public class NativeMapView extends View {
                 || action == MotionEvent.ACTION_CANCEL) {
             lastTwistAngle = Float.NaN;
             twistPendingDeg = 0;
+            twistGestureTotalDeg = 0;
+            twistEngaged = false;
         }
         scaleDetector.onTouchEvent(ev);
         gestureDetector.onTouchEvent(ev);
