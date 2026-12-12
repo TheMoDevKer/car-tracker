@@ -2665,6 +2665,12 @@ public class MainActivity extends Activity {
             };
 
     public void showConnectQrDialog() {
+        // (v1.10.74 round 24) The panel QR icon is the
+        // connect button: tapping it starts the hotspot on
+        // demand. The hotspot no longer starts on its own
+        // when the app opens. The dialog's 1 s refresh
+        // renders the QR the moment the credentials arrive.
+        CarLinkService.startHotspotOnDemand();
         if (connectQrDialog != null
                 && connectQrDialog.isShowing()) {
             return;
@@ -2772,8 +2778,18 @@ public class MainActivity extends Activity {
         if (!usable) {
             connectQrRenderedSsid = "";
             connectQrImage.setVisibility(View.GONE);
-            connectQrLabel.setText("در حال ساخت هات‌اسپات…");
-            connectQrSsid.setText("");
+            // (v1.10.74 round 24) The hotspot is started on
+            // demand now, so a failed start must say so
+            // instead of waiting forever: the reason (e.g.
+            // no location permission) is in AutoHotspot.error.
+            String err = CarLinkService.getAutoHotspotError();
+            if (err != null && !err.isEmpty()) {
+                connectQrLabel.setText("هات‌اسپات روشن نشد");
+                connectQrSsid.setText(err);
+            } else {
+                connectQrLabel.setText("در حال ساخت هات‌اسپات…");
+                connectQrSsid.setText("");
+            }
             return;
         }
         if (ssid.equals(connectQrRenderedSsid)) return;
@@ -4203,8 +4219,10 @@ public class MainActivity extends Activity {
         // start, so a resumed activity never restarted a dead
         // service. start() is safe to call repeatedly —
         // startForegroundService on a running service just
-        // re-delivers onStartCommand, and ensureAutoHotspot /
-        // server.start() / startBtServer() are all guarded.
+        // re-delivers onStartCommand, and server.start() /
+        // startBtServer() are all guarded. (v1.10.74 round
+        // 24) onStartCommand no longer starts the hotspot —
+        // that only happens on the connect button now.
         CarLinkService.start(this);
         TrackerLog.log(this,
                 "app resumed, CarLinkService.start called");

@@ -160,7 +160,8 @@ javac -encoding UTF-8 -cp "$SDK/platforms/android-34/android.jar" \
     test/Round8GuardTest.java \
     test/Round9GuardTest.java \
     test/Round10GuardTest.java \
-    test/Round23GuardTest.java
+    test/Round23GuardTest.java \
+    test/Round24GuardTest.java
 java -cp out/test-classes TrackMathTest
 java -cp out/test-classes TrackerLogTest
 java -cp out/test-classes CitiesTest
@@ -259,6 +260,7 @@ java -cp out/test-classes Round8GuardTest
 java -cp out/test-classes Round9GuardTest
 java -cp out/test-classes Round10GuardTest
 java -cp out/test-classes Round23GuardTest
+java -cp out/test-classes Round24GuardTest
 # (v1.10.69) test/queue-marquee-test.js is deleted with the
 # HTML queue-title marquee (queueTitleDir): the native list
 # ellipsises long titles instead of marqueing them.

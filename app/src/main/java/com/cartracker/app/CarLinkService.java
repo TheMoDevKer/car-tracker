@@ -26,8 +26,11 @@ import android.os.IBinder;
  * A foreground service that owns the CarLinkServer (TCP 50002 +
  * UDP 50001 audio) and, around it:
  *
- * - Hotspot: on start (and on every SCREEN_ON) it first tries
- *   the automatic hotspot (v1.10.28, AutoHotspot): the head
+ * - Hotspot: (v1.10.74 round 24) only on the connect button
+ *   (the panel QR icon -> MainActivity.showConnectQrDialog ->
+ *   startHotspotOnDemand). It no longer starts on its own on
+ *   service start or SCREEN_ON. When started it uses the
+ *   automatic hotspot (v1.10.28, AutoHotspot): the head
  *   unit creates its own LocalOnlyHotspot and hands the SSID +
  *   password to the paired phone over Bluetooth, so nothing
  *   has to be typed. (v1.10.30) The service NEVER turns the
@@ -108,7 +111,11 @@ public class CarLinkService extends Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
-                ensureAutoHotspot();
+                // (v1.10.74 round 24) Screen-on no longer
+                // starts the hotspot: it only starts on the
+                // connect button now. The server re-start
+                // stays — it is harmless and keeps the
+                // accept loop alive.
                 if (server != null) server.start();
             }
         }
@@ -207,7 +214,12 @@ public class CarLinkService extends Service {
         }
         running = true;
         TrackerLog.log(this, "CarLink service started");
-        ensureAutoHotspot();
+        // (v1.10.74 round 24) The hotspot does NOT start
+        // here any more: it only starts on the connect
+        // button (startHotspotOnDemand). The server starts
+        // first and is fine without the hotspot — it listens
+        // on 0.0.0.0, and the discovery beacon re-binds to
+        // the hotspot interface within ~3 s of it coming up.
         if (server != null) server.start();
         maybeInjectAgps();
         return START_STICKY;
@@ -342,13 +354,14 @@ public class CarLinkService extends Service {
      * to type. (v1.10.30) When the attempt cannot launch,
      * or launches but fails later, NOTHING else is turned
      * on: the failure reason stays in AutoHotspot.error and
-     * is shown in the notification, and the next retry
-     * (SCREEN_ON, or the app coming to the front) tries
-     * again — turning the system hotspot off is picked up
-     * without reinstalling. A system hotspot that is
-     * already on is detected inside AutoHotspot and
-     * reported, not worked around: the user turns it on by
-     * hand, and the server keeps running on it. */
+     * is shown in the notification. (v1.10.74 round 24)
+     * The hotspot no longer starts on its own (service
+     * start, screen-on, app to the front) — only on the
+     * connect button (startHotspotOnDemand). A system
+     * hotspot that is already on is detected inside
+     * AutoHotspot and reported, not worked around: the user
+     * turns it on by hand, and the server keeps running on
+     * it. */
     private void ensureAutoHotspot() {
         if (autoHotspot != null && autoHotspot.isOn()) return;
         if (autoHotspot == null) return;
@@ -358,6 +371,16 @@ public class CarLinkService extends Service {
             // start() never throws in practice; the failure
             // reason is stored in AutoHotspot.error.
         }
+    }
+
+    /** (v1.10.74 round 24) Start the hotspot on demand —
+     * the connect button (MainActivity.showConnectQrDialog).
+     * The hotspot no longer starts on its own when the
+     * service starts or the screen turns on. No-op when
+     * the service is not running or the hotspot is on. */
+    public static void startHotspotOnDemand() {
+        CarLinkService self = instance;
+        if (self != null) self.ensureAutoHotspot();
     }
 
     /** (v1.10.28) whether the automatic hotspot is up — for
